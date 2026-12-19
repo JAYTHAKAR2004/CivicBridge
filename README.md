@@ -1,4 +1,4 @@
-﻿# CivicBridge
+# CivicBridge
 ### Connecting Students with Scholarships Through an Open Network of Intelligent AI Agents
 
 > **Project status:** Technical documentation phase complete (architecture planned; **no application code implemented yet**)
@@ -19,15 +19,15 @@ All ten planned technical architecture, requirements, API, and conformance docum
 | **Architecture** | [Security Architecture](docs/architecture/security-architecture.md) | Threat model, auth, consent, BYOK key isolation, CORS/CSP, prompt-injection defenses |
 | **Architecture** | [Open Agentic Web Conformance](docs/architecture/agentic-web-conformance.md) | Verified MVP Profile 0.3 spec, public artefacts, Stage 1 checklist, validation commands, open questions |
 | **Architecture** | [Deployment Architecture](docs/architecture/deployment-architecture.md) | Local dev (distinct hostnames), Docker topology, production HTTPS/CORS, backups & environments |
-| **Requirements** | [Functional Requirements](docs/requirements/functional-requirements.md) | Product scope, actors, `FR-01`â€“`FR-18` with workflows/acceptance criteria, traceability matrix |
-| **Requirements** | [Non-Functional Requirements](docs/requirements/non-functional-requirements.md) | `NFR-01`â€“`NFR-13` covering performance, availability, security, privacy, i18n, accessibility, explainability |
+| **Requirements** | [Functional Requirements](docs/requirements/functional-requirements.md) | Product scope, actors, `FR-01`–`FR-18` with workflows/acceptance criteria, traceability matrix |
+| **Requirements** | [Non-Functional Requirements](docs/requirements/non-functional-requirements.md) | `NFR-01`–`NFR-13` covering performance, availability, security, privacy, i18n, accessibility, explainability |
 | **API** | [API Design](docs/api/api-design.md) | Internal FastAPI REST contracts (`/api/v1/*`), separated from Open Agentic Web protocol interfaces |
 
 ### Documentation Phase Status
 
 | Deliverable | Status |
 |---|---|
-| Technical documentation (10 documents under `docs/`) | Complete â€” planned architecture & requirements |
+| Technical documentation (10 documents under `docs/`) | Complete — planned architecture & requirements |
 | Official Open Agentic Web spec verification (`MVP Profile 0.3`) | Verified against commit `b33d11b22326668f030ab7496083980b0b6fc5db` |
 | Frontend & backend application code | Not implemented yet |
 | Agent manifests, `.network.json` & browser runtime integration | Not implemented yet (planned next milestone) |
@@ -35,7 +35,7 @@ All ten planned technical architecture, requirements, API, and conformance docum
 
 CivicBridge is a scholarship discovery and guidance platform for undergraduate (UG) and postgraduate (PG) students studying in Gujarat, India. It aims to connect students with relevant Gujarat state and selected central government scholarship schemes through independently published, interoperable agent networks.
 
-The project is designed to demonstrate cross-website agent discovery and collaborationâ€”not merely a conventional chatbot or internal API calls between services.
+The project is designed to demonstrate cross-website agent discovery and collaboration—not merely a conventional chatbot or internal API calls between services.
 
 ---
 
@@ -101,7 +101,7 @@ The application should explain why a sensitive or additional field is being requ
 
 Students can ask questions in natural language, for example:
 
-> â€œI'm pursuing B.Tech in Gujarat. Find scholarships for which I might qualify.â€
+> “I'm pursuing B.Tech in Gujarat. Find scholarships for which I might qualify.”
 
 A scholarship result should show, when known and verified:
 
@@ -116,7 +116,7 @@ A scholarship result should show, when known and verified:
 - Official scheme and application URLs.
 - Source references and last-verified date.
 
-Unknown or unpublished information must be labelled as unknownâ€”not guessed.
+Unknown or unpublished information must be labelled as unknown—not guessed.
 
 ### 3.3 Eligibility assessment
 
@@ -124,9 +124,9 @@ Eligibility is evaluated by a deterministic rule engine using structured, source
 
 Allowed result statuses:
 
-- **Potentially eligible** â€” the known profile appears to satisfy the recorded criteria, subject to official verification.
-- **Not eligible based on known criteria** â€” at least one recorded mandatory condition is not met.
-- **Insufficient information** â€” required profile information or reliable scheme criteria are missing.
+- **Potentially eligible** — the known profile appears to satisfy the recorded criteria, subject to official verification.
+- **Not eligible based on known criteria** — at least one recorded mandatory condition is not met.
+- **Insufficient information** — required profile information or reliable scheme criteria are missing.
 
 Each result should show the conditions checked, the student's matching values where appropriate, missing information, and the source supporting the rule.
 
@@ -168,7 +168,7 @@ The planned interface includes:
 
 CivicBridge is planned as two independently deployable websites, each publishing its own agent-network entry point and network definition in the format required by the selected Open Agentic Web profile.
 
-### Network A â€” CivicBridge Citizen Portal
+### Network A — CivicBridge Citizen Portal
 
 The primary student-facing website.
 
@@ -178,7 +178,7 @@ The primary student-facing website.
 | Service Discovery Agent | Locates and inspects published external agent networks and identifies relevant services. |
 | Request Coordinator | Coordinates the workflow, manages the consent boundary and consolidates structured responses. |
 
-### Network B â€” CivicBridge Scholarship Services
+### Network B — CivicBridge Scholarship Services
 
 A separately deployed partner website providing scholarship capabilities.
 
@@ -196,7 +196,7 @@ The two networks may live in one source repository during development, but they 
 flowchart TB
     STUDENT["Student"]
 
-    subgraph CITIZEN["Website A â€” CivicBridge Citizen Portal"]
+    subgraph CITIZEN["Website A — CivicBridge Citizen Portal"]
         UI["Next.js Student Interface"]
         RUNTIME["Open Agentic Web Browser Runtime"]
         ASSISTANT["Citizen Assistant"]
@@ -208,7 +208,7 @@ flowchart TB
         ASSISTANT --> COORDINATOR
     end
 
-    subgraph SCHOLARSHIP["Website B â€” CivicBridge Scholarship Services"]
+    subgraph SCHOLARSHIP["Website B — CivicBridge Scholarship Services"]
         MANIFEST["Public Agent Manifest"]
         NETWORK["Published Scholarship Network Definition"]
         SCHOLARSHIP_AGENT["Scholarship Discovery Agent"]
@@ -223,9 +223,9 @@ flowchart TB
     subgraph KNOWLEDGE["Scholarship Knowledge Infrastructure"]
         SOURCES["Official Government Sources"]
         PIPELINE["Collection, Normalisation and Verification"]
-        POSTGRES[("PostgreSQL â€” Structured Schemes and Rules")]
-        VECTOR[("pgvector â€” Embeddings")]
-        RETRIEVAL["Hybrid Retrieval â€” BM25 + Vector + RRF"]
+        POSTGRES[("PostgreSQL — Structured Schemes and Rules")]
+        VECTOR[("pgvector — Embeddings")]
+        RETRIEVAL["Hybrid Retrieval — BM25 + Vector + RRF"]
         RULE_ENGINE["Deterministic Eligibility Rule Engine"]
         SOURCES --> PIPELINE
         PIPELINE --> POSTGRES
@@ -396,7 +396,7 @@ Consent must be specific to the external interaction and the information being s
 | FR-11 | The system validates and handles external network responses and failures. |
 | FR-12 | Each website publishes the network artefacts required by the selected challenge profile. |
 
-Extended requirements (`FR-13`â€“`FR-18`, covering browser-executed chat, dashboard, saved scholarships/checklists, guest-first optional auth, BYOK settings, and catalogue curation) plus full workflows and acceptance criteria are documented in [docs/requirements/functional-requirements.md](docs/requirements/functional-requirements.md).
+Extended requirements (`FR-13`–`FR-18`, covering browser-executed chat, dashboard, saved scholarships/checklists, guest-first optional auth, BYOK settings, and catalogue curation) plus full workflows and acceptance criteria are documented in [docs/requirements/functional-requirements.md](docs/requirements/functional-requirements.md).
 
 ## 10. Non-functional requirements
 
@@ -551,7 +551,7 @@ Each phase should be reviewed before implementation proceeds to the next.
 
 Use the official challenge repository and its current documentation as the source of truth for protocol details, required artefacts, validators and runtime integration:
 
-- [Cognizant AI Labs â€” Agentic Web repository](https://github.com/cognizant-ai-labs/agentic-web)
+- [Cognizant AI Labs — Agentic Web repository](https://github.com/cognizant-ai-labs/agentic-web)
 - [National Scholarship Portal](https://scholarships.gov.in/)
 - [Digital Gujarat](https://www.digitalgujarat.gov.in/)
 
