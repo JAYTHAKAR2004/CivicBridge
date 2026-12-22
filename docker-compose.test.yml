@@ -1,0 +1,24 @@
+# CivicBridge — Phase A Development Test Runner
+#
+# Uses a dedicated Compose project name (`civicbridge-test`) and is kept separate
+# from docker-compose.yml so production images, services, networks, volumes,
+# credentials, and host-port bindings are completely untouched.
+# No ports are exposed and no production service depends on these services.
+# Test containers run with network_mode: "none" to isolate them from live DBs.
+
+name: civicbridge-test
+
+services:
+  citizen-portal-test:
+    build:
+      context: .
+      dockerfile: apps/citizen-portal/backend/Dockerfile.dev
+    command: ["pytest", "-v"]
+    network_mode: "none"
+
+  scholarship-services-test:
+    build:
+      context: .
+      dockerfile: apps/scholarship-services/backend/Dockerfile.dev
+    command: ["pytest", "-v"]
+    network_mode: "none"

@@ -1,0 +1,120 @@
+# CivicBridge — Phase A Local Development Infrastructure
+#
+# Architectural invariants:
+# - Two independent PostgreSQL databases on separate Docker bridge networks.
+# - All host-mapped ports bind strictly to 127.0.0.1 (never 0.0.0.0).
+# - Shared modules (`shared/common`, `shared/schemas`) are copied into each
+#   backend image at build time (no shared runtime container or mounted code volume).
+
+services:
+  # ----------------------------------------------------------------------------
+  # Origin A — Citizen Portal Stack (portal_net)
+  # ----------------------------------------------------------------------------
+  portal-postgres:
+    image: postgres:16-alpine
+    container_name: civicbridge-portal-postgres
+    environment:
+      POSTGRES_USER: ${PORTAL_DB_USER:-civicbridge_portal}
+      POSTGRES_PASSWORD: ${PORTAL_DB_PASSWORD:-replace_with_strong_local_portal_password}
+      POSTGRES_DB: ${PORTAL_DB_NAME:-civicbridge_portal_db}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - portal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${PORTAL_DB_USER:-civicbridge_portal} -d ${PORTAL_DB_NAME:-civicbridge_portal_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - portal_net
+    restart: unless-stopped
+
+  citizen-portal-backend:
+    build:
+      context: .
+      dockerfile: apps/citizen-portal/backend/Dockerfile
+    container_name: civicbridge-citizen-portal-backend
+    environment:
+      PORTAL_ENV: ${PORTAL_ENV:-development}
+      PORTAL_DATABASE_URL: ${PORTAL_DATABASE_URL:-postgresql+asyncpg://civicbridge_portal:replace_with_strong_local_portal_password@portal-postgres:5432/civicbridge_portal_db}
+      PORTAL_SESSION_SECRET: ${PORTAL_SESSION_SECRET:-replace_with_long_random_session_secret}
+      PORTAL_ALLOWED_ORIGINS: ${PORTAL_ALLOWED_ORIGINS:-http://127.0.0.1:3000}
+      PORTAL_COOKIE_SECURE: ${PORTAL_COOKIE_SECURE:-false}
+      PORTAL_LOG_LEVEL: ${PORTAL_LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      portal-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - portal_net
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------------
+  # Origin B — Scholarship Services Stack (scholarships_net)
+  # ----------------------------------------------------------------------------
+  scholarships-postgres:
+    image: pgvector/pgvector:pg16
+    container_name: civicbridge-scholarships-postgres
+    environment:
+      POSTGRES_USER: ${SCHOLARSHIPS_DB_USER:-civicbridge_scholarships}
+      POSTGRES_PASSWORD: ${SCHOLARSHIPS_DB_PASSWORD:-replace_with_strong_local_scholarships_password}
+      POSTGRES_DB: ${SCHOLARSHIPS_DB_NAME:-civicbridge_scholarships_db}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - scholarships_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${SCHOLARSHIPS_DB_USER:-civicbridge_scholarships} -d ${SCHOLARSHIPS_DB_NAME:-civicbridge_scholarships_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - scholarships_net
+    restart: unless-stopped
+
+  scholarship-services-backend:
+    build:
+      context: .
+      dockerfile: apps/scholarship-services/backend/Dockerfile
+    container_name: civicbridge-scholarship-services-backend
+    environment:
+      SCHOLARSHIPS_ENV: ${SCHOLARSHIPS_ENV:-development}
+      SCHOLARSHIPS_PUBLIC_URL: ${SCHOLARSHIPS_PUBLIC_URL:-http://localhost:8001}
+      SCHOLARSHIPS_DATABASE_URL: ${SCHOLARSHIPS_DATABASE_URL:-postgresql+asyncpg://civicbridge_scholarships:replace_with_strong_local_scholarships_password@scholarships-postgres:5432/civicbridge_scholarships_db}
+      SCHOLARSHIPS_ALLOWED_ORIGINS: ${SCHOLARSHIPS_ALLOWED_ORIGINS:-http://localhost:3001}
+      SCHOLARSHIPS_MCP_ALLOWED_ORIGINS: ${SCHOLARSHIPS_MCP_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3001}
+      SCHOLARSHIPS_LOG_LEVEL: ${SCHOLARSHIPS_LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      scholarships-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=5)" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - scholarships_net
+    restart: unless-stopped
+
+networks:
+  portal_net:
+    driver: bridge
+  scholarships_net:
+    driver: bridge
+
+volumes:
+  portal_pgdata:
+  scholarships_pgdata:

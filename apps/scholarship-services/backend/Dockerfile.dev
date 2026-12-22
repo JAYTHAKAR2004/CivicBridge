@@ -1,0 +1,28 @@
+# Development/test image only — DO NOT use for production deployments.
+# Build from repository root:
+#   docker build -f apps/scholarship-services/backend/Dockerfile.dev .
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+RUN addgroup --system civicbridge && adduser --system --ingroup civicbridge civicbridge
+
+COPY apps/scholarship-services/backend/requirements.txt /app/requirements.txt
+COPY apps/scholarship-services/backend/requirements-dev.txt /app/requirements-dev.txt
+RUN pip install --no-cache-dir -r /app/requirements-dev.txt
+
+COPY shared /app/shared
+COPY apps/scholarship-services/backend/app /app/app
+COPY apps/scholarship-services/backend/alembic.ini /app/alembic.ini
+COPY apps/scholarship-services/backend/pyproject.toml /app/pyproject.toml
+COPY apps/scholarship-services/backend/tests /app/tests
+
+RUN chown -R civicbridge:civicbridge /app
+USER civicbridge
+
+CMD ["pytest", "-v"]
