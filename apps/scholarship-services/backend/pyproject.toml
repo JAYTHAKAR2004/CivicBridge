@@ -1,0 +1,13 @@
+[project]
+name = "civicbridge-scholarship-services-backend"
+version = "0.1.0"
+description = "CivicBridge Scholarship Services FastAPI backend foundation"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
