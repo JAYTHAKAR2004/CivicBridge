@@ -57,18 +57,20 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Credential-free public/service CORS for Phase A.
-    # MCP endpoint integration is deferred to Phase G.
+    # Keep public discovery/retrieval/future-MCP CORS strictly credential-free.
+    # Path-scoped assistant session cookies are validated explicitly inside /api/v1/assistant/*.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins_list,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=[
             "Content-Type",
             "Accept",
             "X-Request-ID",
+            "X-CSRF-Token",
         ],
+        expose_headers=["X-Request-ID", "X-CSRF-Token"],
     )
 
     app.add_middleware(RequestContextMiddleware)

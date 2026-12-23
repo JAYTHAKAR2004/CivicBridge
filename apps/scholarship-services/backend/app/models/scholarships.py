@@ -8,6 +8,7 @@ model and vector dimension are finalized.
 from datetime import date, datetime
 import uuid
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -283,11 +284,13 @@ class ScholarshipChunk(Base):
 
     __tablename__ = "scholarship_chunks"
     __table_args__ = (
+        UniqueConstraint("chunk_key", name="chunk_key"),
         CheckConstraint(
             "chunk_type IN ('overview','eligibility','benefits','documents','application_steps','faq')",
             name="chunk_type_valid",
         ),
         CheckConstraint("language IN ('en','gu','hi')", name="language_valid"),
+        CheckConstraint("chunk_index >= 0", name="chunk_index_non_negative"),
         Index("ix_scholarship_chunks_search_vector_gin", "search_vector", postgresql_using="gin"),
         Index(
             "ix_scholarship_chunks_content_trgm_gin",
@@ -296,17 +299,27 @@ class ScholarshipChunk(Base):
             postgresql_ops={"content": "gin_trgm_ops"},
         ),
         Index("ix_scholarship_chunks_scheme_language", "scheme_id", "language"),
+        Index(
+            "ix_scholarship_chunks_scheme_document_code",
+            "scheme_id",
+            "document_code",
+            postgresql_where=text("document_code IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
     )
+    chunk_key: Mapped[str] = mapped_column(Text, nullable=False)
     scheme_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("scholarship_schemes.id", ondelete="CASCADE"), nullable=False
     )
     source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("scholarship_sources.id"), nullable=False
     )
+    document_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    section_heading: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chunk_index: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
     chunk_type: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'en'"))
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -317,6 +330,49 @@ class ScholarshipChunk(Base):
     )
 
     scheme: Mapped["ScholarshipScheme"] = relationship(back_populates="chunks")
+    embeddings: Mapped[list["ScholarshipEmbedding"]] = relationship(
+        back_populates="chunk", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+EMBEDDING_DIMENSION = 768
+
+
+class ScholarshipEmbedding(Base):
+    """Model- and version-isolated 768-dimensional pgvector embeddings (Phase C5)."""
+
+    __tablename__ = "scholarship_embeddings"
+    __table_args__ = (
+        UniqueConstraint("chunk_id", "embedding_model", "embedding_version", name="chunk_model_version"),
+        CheckConstraint(f"embedding_dim = {EMBEDDING_DIMENSION}", name="embedding_dim_768"),
+        Index(
+            "ix_scholarship_embeddings_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "ix_scholarship_embeddings_model_version",
+            "embedding_model",
+            "embedding_version",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    chunk_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("scholarship_chunks.id", ondelete="CASCADE"), nullable=False
+    )
+    embedding_model: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_version: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSION), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    chunk: Mapped["ScholarshipChunk"] = relationship(back_populates="embeddings")
 
 
 class ScholarshipServiceAuditLog(Base):
@@ -342,3 +398,68 @@ class ScholarshipServiceAuditLog(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     metadata_redacted: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AssistantConversation(Base):
+    """Anonymous session-scoped conversational workspace on Origin B (Phase C6).
+
+    NOTE: `owner_session_hash` is a keyed HMAC-SHA256 digest of an opaque random
+    session cookie used strictly to scope conversation ownership. It is NOT a
+    user account or authentication system (user auth lives on Citizen Portal).
+    """
+
+    __tablename__ = "assistant_conversations"
+    __table_args__ = (
+        UniqueConstraint("conversation_key", name="conversation_key"),
+        CheckConstraint("language IN ('en','gu','hi')", name="language_valid"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        CheckConstraint("jsonb_typeof(context_attributes) = 'object'", name="context_object"),
+        Index("ix_assistant_conversations_owner_updated", "owner_session_hash", text("updated_at DESC")),
+        Index("ix_assistant_conversations_expires_at", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    conversation_key: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_session_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'en'"))
+    context_attributes: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    last_intent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    messages: Mapped[list["AssistantMessage"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class AssistantMessage(Base):
+    """Minimized conversational turn belonging to an `assistant_conversations` row."""
+
+    __tablename__ = "assistant_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user','assistant')", name="role_valid"),
+        CheckConstraint("language IN ('en','gu','hi')", name="language_valid"),
+        CheckConstraint("jsonb_typeof(metadata_json) = 'object'", name="metadata_object"),
+        Index("ix_assistant_messages_conversation_created", "conversation_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assistant_conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'en'"))
+    detected_intent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    conversation: Mapped["AssistantConversation"] = relationship(back_populates="messages")

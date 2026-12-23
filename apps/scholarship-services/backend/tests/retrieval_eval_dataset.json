@@ -1,0 +1,62 @@
+[
+  {
+    "query": "MYSY 80th percentile income 6 lakh",
+    "expected_scheme_codes": ["GJ-MYSY-UG"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "MYSY hostel assistance fee receipt",
+    "expected_scheme_codes": ["GJ-MYSY-UG"],
+    "expected_document_codes": ["hostel_fee_receipt"]
+  },
+  {
+    "query": "Scheduled Caste SC post matric scholarship Gujarat",
+    "expected_scheme_codes": ["GJ-PMS-SC"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "SC digital caste certificate",
+    "expected_scheme_codes": ["GJ-PMS-SC"],
+    "expected_document_codes": ["sc_caste_certificate"]
+  },
+  {
+    "query": "Scheduled Tribe ST Tribal Development scholarship",
+    "expected_scheme_codes": ["GJ-PMS-ST"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "ST digital caste certificate",
+    "expected_scheme_codes": ["GJ-PMS-ST"],
+    "expected_document_codes": ["st_caste_certificate"]
+  },
+  {
+    "query": "PM-USP Central Sector 4.5 lakh NSP deadline",
+    "expected_scheme_codes": ["IN-PM-USP-CSSS"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "One-Time Registration OTR NSP",
+    "expected_scheme_codes": ["IN-PM-USP-CSSS"],
+    "expected_document_codes": ["aadhaar_otr"]
+  },
+  {
+    "query": "AICTE Pragati girl students 50000 technical degree",
+    "expected_scheme_codes": ["IN-AICTE-PRAGATI-DEG"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "lateral entry second year AICTE female",
+    "expected_scheme_codes": ["IN-AICTE-PRAGATI-DEG"],
+    "expected_document_codes": []
+  },
+  {
+    "query": "Gujarat domicile certificate",
+    "expected_scheme_codes": ["GJ-PMS-SC", "GJ-PMS-ST"],
+    "expected_document_codes": ["domicile_certificate"]
+  },
+  {
+    "query": "gap year after class 12",
+    "expected_scheme_codes": ["IN-PM-USP-CSSS"],
+    "expected_document_codes": []
+  }
+]
