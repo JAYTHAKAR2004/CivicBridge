@@ -64,14 +64,20 @@
 ## 3. Citizen Portal Backend API (`apps/citizen-portal/backend/`)
 
 ### 3.1 Authentication, Sessions & Guest Migration Endpoints
+
+> **Phase B status:** `register`, `login`, `me`, `csrf`, and `logout` are **implemented** on Citizen Portal backend and connected to the Next.js frontend. `DELETE /api/v1/auth/me` and `POST /api/v1/auth/migrate-guest` remain planned.
+
 | Method | Path | Purpose | Status Codes |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | Create optional student account (`email`, `password`, `preferred_language`) | `201`, `409`, `422`, `429` |
-| `POST` | `/api/v1/auth/login` | Verify Argon2id password; create/rotate `user_sessions` row (hashed token + hashed CSRF token); set `HttpOnly` cookie and return CSRF token | `200`, `401`, `422`, `429` |
-| `POST` | `/api/v1/auth/logout` | Set `user_sessions.revoked_at = now()` server-side and clear cookie (CSRF required) | `204`, `401`, `403` |
-| `GET` | `/api/v1/auth/me` | Return basic account metadata (`id`, `email`, `preferred_language`) | `200`, `401` |
-| `DELETE` | `/api/v1/auth/me` | Delete account and cascade `user_sessions`, `student_profiles`, `saved_scholarships`, `saved_scholarship_checklist_items` (`consent_records` & `audit_logs` set `user_id = NULL`; CSRF required) | `204`, `401`, `403` |
-| `POST` | `/api/v1/auth/migrate-guest` | Optionally import student-confirmed guest profile & saved snapshots after signup/login (idempotent on duplicate saved keys; CSRF required) | `200`, `401`, `403`, `422`, `429` |
+| `POST` | `/api/v1/auth/register` | Create optional student account (`email` normalized, Argon2id password `10..128` chars with letters + number/symbol, `preferred_language`) | `201`, `409`, `422`, `429` |
+| `POST` | `/api/v1/auth/login` | Verify Argon2id password; revoke any prior session cookie (fixation guard); create `user_sessions` row (keyed HMAC-SHA256 `token_hash` & `csrf_token_hash` only); set `HttpOnly` cookie `cb_portal_session` (`Secure` in production, `SameSite=Lax`, `Path=/`, `Cache-Control: no-store`) and return `{ user, csrf_token }` | `200`, `401`, `403`, `422`, `429` |
+| `POST` | `/api/v1/auth/logout` | Set `user_sessions.revoked_at = now()` server-side and clear `cb_portal_session` cookie (`X-CSRF-Token` + `Origin`/`Sec-Fetch-Site` required) | `204`, `401`, `403` |
+| `GET` | `/api/v1/auth/me` | Return basic account metadata (`id`, `email`, `preferred_language`); rejects missing, expired (`SESSION_EXPIRED`), or revoked (`SESSION_REVOKED`) sessions | `200`, `401` |
+| `GET` | `/api/v1/auth/csrf` | Rotate and return a fresh session-bound `csrf_token` (`Cache-Control: no-store`; hash only stored in DB) for recovery after full page refresh without using `localStorage` | `200`, `401` |
+| `DELETE` | `/api/v1/auth/me` | Delete account and cascade `user_sessions`, `student_profiles`, `saved_scholarships`, `saved_scholarship_checklist_items` (`consent_records` & `audit_logs` set `user_id = NULL`; CSRF required) *(planned)* | `204`, `401`, `403` |
+| `POST` | `/api/v1/auth/migrate-guest` | Optionally import student-confirmed guest profile & saved snapshots after signup/login (idempotent on duplicate saved keys; CSRF required) *(planned)* | `200`, `401`, `403`, `422`, `429` |
+
+*Rate-limiting note:* Local development uses an in-memory per-process sliding-window limiter keyed by direct `request.client.host` (ignores spoofable `X-Forwarded-For`). Multi-replica production deployments must replace this with Redis or reverse-proxy rate limiting.
 
 **Example `POST /api/v1/auth/migrate-guest` request & response:**
 ```json
