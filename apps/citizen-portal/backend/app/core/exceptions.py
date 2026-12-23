@@ -21,6 +21,7 @@ class AppError(Exception):
         status_code: int = status.HTTP_400_BAD_REQUEST,
         retryable: bool = False,
         details: list[ErrorDetail] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -28,6 +29,7 @@ class AppError(Exception):
         self.status_code = status_code
         self.retryable = retryable
         self.details = details
+        self.headers = headers
 
 
 def _envelope(
@@ -53,6 +55,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=_envelope(exc.code, exc.message, exc.retryable, exc.details),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

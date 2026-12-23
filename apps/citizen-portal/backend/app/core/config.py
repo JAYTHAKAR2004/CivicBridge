@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     )
     portal_allowed_origins: str = "http://127.0.0.1:3000"
     portal_cookie_secure: bool = False
+    portal_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    portal_session_cookie_name: str = "cb_portal_session"
+    portal_session_ttl_seconds: int = Field(default=86400, ge=300, le=2_592_000)
+    portal_auth_rate_limit_max: int = Field(default=10, ge=1, le=1000)
+    portal_auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
     portal_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     # Optional Mode B publisher_funded proxy settings (disabled in Phase A).
