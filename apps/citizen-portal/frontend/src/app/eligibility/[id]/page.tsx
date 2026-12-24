@@ -2,57 +2,129 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, FileText, HelpCircle } from "lucide-react";
 
 import { PortalShell } from "@/components/layout/portal-shell";
 import { EligibilityBadge } from "@/components/shared/eligibility-badge";
 import { ProgressIndicator } from "@/components/shared/progress-indicator";
+import { SourceReference } from "@/components/shared/source-reference";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import {
   DisclaimerBanner,
+  EmptyState,
   ErrorState,
-  ServiceNotConnectedNotice,
+  LoadingSkeleton,
 } from "@/components/ui/status-states";
 import { PROVISIONAL_INCOME_BANDS } from "@/config/app";
-import { evaluateEligibility } from "@/lib/api/eligibility";
-import { SAMPLE_PREVIEW_SCHEMES } from "@/lib/demo/sample-preview";
+import { ApiClientError } from "@/lib/api/client";
+import {
+  evaluateScholarshipEligibility,
+  type ExtraSchemeAttributeValue,
+} from "@/lib/api/eligibility";
+import { getScholarshipDetail } from "@/lib/api/scholarships";
 import { useLanguage } from "@/lib/i18n/language-provider";
 import {
   eligibilityAnswersSchema,
   type EligibilityAnswersInput,
 } from "@/lib/validation/schemas";
-import type { EligibilityResult } from "@/types";
+import type { DeterministicEligibilityResponse, DiscoveryRuleItem } from "@/types";
+
+interface ExtraAttributeDescriptor {
+  key: string;
+  label: string;
+  description: string;
+  isNumeric: boolean;
+  isBoolean: boolean;
+  options: string[] | null;
+}
+
+function extractExtraAttributeDescriptors(rules: DiscoveryRuleItem[]): ExtraAttributeDescriptor[] {
+  const map = new Map<string, ExtraAttributeDescriptor>();
+  for (const rule of rules) {
+    if (!rule.profile_field.startsWith("extra_scheme_attributes.")) continue;
+    const key = rule.profile_field.slice("extra_scheme_attributes.".length).trim();
+    if (!key || map.has(key)) continue;
+
+    const expected = rule.expected_value;
+    const isBoolean = typeof expected === "boolean";
+    const isNumeric =
+      typeof expected === "number" ||
+      (Array.isArray(expected) && expected.length > 0 && typeof expected[0] === "number");
+    const options =
+      Array.isArray(expected) && expected.every((v) => typeof v === "string")
+        ? (expected as string[])
+        : typeof expected === "string" && rule.operator === "eq"
+          ? [expected]
+          : null;
+
+    const readable = key
+      .replace(/_/g, " ")
+      .replace(/\bclass12\b/i, "Class 12")
+      .replace(/^\w/, (c) => c.toUpperCase());
+
+    map.set(key, {
+      key,
+      label: readable,
+      description: rule.description,
+      isNumeric,
+      isBoolean,
+      options,
+    });
+  }
+  return Array.from(map.values());
+}
 
 export default function EligibilityAssessmentPage() {
-  const { id } = useParams<{ id: string }>();
-  const { t, locale } = useLanguage();
+  const params = useParams<{ id: string }>();
+  const id = typeof params?.id === "string" ? decodeURIComponent(params.id) : "";
+  const { t } = useLanguage();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [result, setResult] = useState<EligibilityResult | null>(null);
+  const [result, setResult] = useState<DeterministicEligibilityResponse | null>(null);
+  const [extraValues, setExtraValues] = useState<Record<string, string>>({});
 
-  const scheme = SAMPLE_PREVIEW_SCHEMES.find((s) => s.scheme_code === id);
-  const needsIncome =
-    !scheme ||
-    Boolean(scheme.required_profile_fields?.includes("annual_family_income")) ||
-    Boolean(scheme.required_profile_fields?.includes("income_band"));
-  const needsAcademicPct =
-    !scheme || Boolean(scheme.required_profile_fields?.includes("academic_percentage"));
+  const schemeQuery = useQuery({
+    queryKey: ["scholarships", "detail", id],
+    queryFn: () => getScholarshipDetail(id),
+    enabled: Boolean(id),
+    retry: (failureCount, error) => {
+      if (error instanceof ApiClientError && error.status === 404) return false;
+      return failureCount < 1;
+    },
+  });
+
+  const scheme = schemeQuery.data;
+
+  const allRules = useMemo(() => {
+    const list: DiscoveryRuleItem[] = [];
+    for (const group of scheme?.eligibility_criteria ?? []) {
+      for (const rule of group.rules ?? []) {
+        list.push(rule);
+      }
+    }
+    return list;
+  }, [scheme]);
+
+  const extraDescriptors = useMemo(() => extractExtraAttributeDescriptors(allRules), [allRules]);
 
   const {
     register,
     handleSubmit,
-    getValues,
+    watch,
     trigger,
     formState: { errors, isSubmitting },
   } = useForm<EligibilityAnswersInput>({
     resolver: zodResolver(eligibilityAnswersSchema),
     defaultValues: {
       study_state: "Gujarat",
+      domicile_state: "Gujarat",
       education_level: "ug",
       course_name: "",
       institution_type: "",
@@ -60,12 +132,21 @@ export default function EligibilityAssessmentPage() {
       reservation_category: "",
       gender: "",
       has_disability: false,
+      is_minority: false,
     },
   });
 
+  const values = watch();
+
   const handleNext = async () => {
     if (step === 1) {
-      const ok = await trigger(["study_state", "education_level", "course_name"]);
+      const ok = await trigger([
+        "study_state",
+        "domicile_state",
+        "education_level",
+        "course_name",
+        "current_year_of_study",
+      ]);
       if (ok) setStep(2);
     } else if (step === 2) {
       const ok = await trigger(["academic_percentage", "annual_family_income", "income_band"]);
@@ -73,30 +154,47 @@ export default function EligibilityAssessmentPage() {
     }
   };
 
-  const onSubmit = async (values: EligibilityAnswersInput) => {
+  const buildExtraAttributesPayload = ():
+    | Record<string, ExtraSchemeAttributeValue>
+    | undefined => {
+    const built: Record<string, ExtraSchemeAttributeValue> = {};
+    for (const desc of extraDescriptors) {
+      const raw = (extraValues[desc.key] ?? "").trim();
+      if (!raw) continue;
+      if (desc.isBoolean) {
+        if (raw === "true") built[desc.key] = true;
+        else if (raw === "false") built[desc.key] = false;
+      } else if (desc.isNumeric) {
+        const num = Number(raw);
+        if (Number.isFinite(num)) built[desc.key] = num;
+      } else {
+        built[desc.key] = raw;
+      }
+    }
+    return Object.keys(built).length > 0 ? built : undefined;
+  };
+
+  const onSubmit = async (formValues: EligibilityAnswersInput) => {
     setSubmitError(null);
     setResult(null);
     try {
-      // Eligibility MUST be evaluated strictly by the backend deterministic rule engine.
-      const response = await evaluateEligibility({
-        scheme_codes: [id],
-        student_attributes: {
-          study_state: values.study_state,
-          education_level: values.education_level,
-          course_name: values.course_name,
-          institution_type: values.institution_type || undefined,
-          academic_percentage: values.academic_percentage,
-          annual_family_income: values.annual_family_income,
-          income_band: values.income_band || undefined,
-          reservation_category: values.reservation_category || undefined,
-          gender: values.gender || undefined,
-          has_disability: values.has_disability,
-        },
-        lang: locale,
+      const response = await evaluateScholarshipEligibility(id, {
+        study_state: formValues.study_state,
+        domicile_state: formValues.domicile_state || undefined,
+        education_level: formValues.education_level,
+        course_name: formValues.course_name || undefined,
+        current_year_of_study: formValues.current_year_of_study,
+        institution_type: formValues.institution_type || undefined,
+        academic_percentage: formValues.academic_percentage,
+        annual_family_income: formValues.annual_family_income,
+        income_band: formValues.income_band || undefined,
+        reservation_category: formValues.reservation_category || undefined,
+        gender: formValues.gender || undefined,
+        has_disability: formValues.has_disability,
+        is_minority: formValues.is_minority,
+        extra_scheme_attributes: buildExtraAttributesPayload(),
       });
-      if (response.results[0]) {
-        setResult(response.results[0]);
-      }
+      setResult(response);
     } catch (err) {
       setSubmitError(
         err instanceof Error
@@ -106,25 +204,82 @@ export default function EligibilityAssessmentPage() {
     }
   };
 
-  const values = getValues();
+  const isNotFound =
+    schemeQuery.error instanceof ApiClientError && schemeQuery.error.status === 404;
+
+  if (schemeQuery.isPending) {
+    return (
+      <PortalShell title="Eligibility assessment">
+        <div className="mx-auto max-w-3xl space-y-5">
+          <LoadingSkeleton rows={3} />
+        </div>
+      </PortalShell>
+    );
+  }
+
+  if (schemeQuery.isError || !scheme) {
+    return (
+      <PortalShell title="Eligibility assessment">
+        <div className="mx-auto max-w-3xl space-y-5">
+          <Link
+            href="/scholarships"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-navy-900"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to scholarships
+          </Link>
+          {isNotFound ? (
+            <EmptyState
+              title="Scholarship not available for assessment"
+              description="Only verified scholarships in Scholarship Services can be evaluated."
+              action={
+                <Link
+                  href="/scholarships"
+                  className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-medium text-white hover:bg-navy-800"
+                >
+                  Browse verified scholarships
+                </Link>
+              }
+            />
+          ) : (
+            <ErrorState
+              title="Unable to load scholarship criteria"
+              message={
+                schemeQuery.error instanceof Error
+                  ? schemeQuery.error.message
+                  : "Scholarship Services could not be reached."
+              }
+              onRetry={() => {
+                void schemeQuery.refetch();
+              }}
+            />
+          )}
+        </div>
+      </PortalShell>
+    );
+  }
 
   return (
     <PortalShell title="Eligibility assessment">
       <div className="mx-auto max-w-3xl space-y-6">
         <Link
-          href={`/scholarships/${id}`}
+          href={`/scholarships/${encodeURIComponent(scheme.scheme_code)}`}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-navy-900"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Back to scholarship details
         </Link>
 
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-navy-950">
-            Progressive eligibility check
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {scheme ? scheme.name : `Scheme identifier: ${id}`}
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-bold tracking-tight text-navy-950">
+              Deterministic eligibility check
+            </h2>
+            <Badge variant="teal">Phase C1 rule engine</Badge>
+          </div>
+          <p className="text-sm font-medium text-slate-800">{scheme.name}</p>
+          <p className="text-xs text-slate-600">
+            {scheme.provider} · <span className="font-mono">{scheme.scheme_code}</span>
           </p>
         </div>
 
@@ -136,19 +291,13 @@ export default function EligibilityAssessmentPage() {
 
         <DisclaimerBanner />
 
-        <ServiceNotConnectedNotice
-          endpoint="POST /api/v1/eligibility/evaluate"
-          phase="Phase E"
-          detail={t.eligibility.noClientCalcNotice}
-        />
-
         <Card>
           <CardHeader>
             <CardTitle>
               {step === 1
-                ? "Step 1: Study & enrollment details"
+                ? "Step 1: Study, domicile & enrollment details"
                 : step === 2
-                  ? "Step 2: Scheme-relevant criteria"
+                  ? "Step 2: Financial & scheme-specific criteria"
                   : `Step 3: ${t.eligibility.reviewAnswers}`}
             </CardTitle>
             <CardDescription>{t.eligibility.guidanceNote}</CardDescription>
@@ -156,7 +305,7 @@ export default function EligibilityAssessmentPage() {
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
               {step === 1 ? (
-                <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="elig-state">State of study</Label>
                     <Input id="elig-state" {...register("study_state")} />
@@ -167,6 +316,10 @@ export default function EligibilityAssessmentPage() {
                     ) : null}
                   </div>
                   <div className="space-y-1.5">
+                    <Label htmlFor="elig-domicile">Domicile state (optional)</Label>
+                    <Input id="elig-domicile" placeholder="Gujarat" {...register("domicile_state")} />
+                  </div>
+                  <div className="space-y-1.5">
                     <Label htmlFor="elig-level">Education level</Label>
                     <Select id="elig-level" {...register("education_level")}>
                       <option value="ug">Undergraduate (UG)</option>
@@ -174,44 +327,47 @@ export default function EligibilityAssessmentPage() {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="elig-course">Current course (e.g., B.Tech, MBA, B.Sc.)</Label>
-                    <Input id="elig-course" placeholder="B.Tech" {...register("course_name")} />
-                    {errors.course_name ? (
+                    <Label htmlFor="elig-year">Current year of study (1–6, optional)</Label>
+                    <Input
+                      id="elig-year"
+                      type="number"
+                      min={1}
+                      max={6}
+                      placeholder="e.g. 1"
+                      {...register("current_year_of_study", {
+                        setValueAs: (v) =>
+                          v === "" || v === null || v === undefined ? undefined : Number(v),
+                      })}
+                    />
+                    {errors.current_year_of_study ? (
                       <p role="alert" className="text-xs text-red-700">
-                        {errors.course_name.message}
+                        {errors.current_year_of_study.message}
                       </p>
                     ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="elig-course">Current course (optional, e.g. B.Tech)</Label>
+                    <Input id="elig-course" placeholder="B.Tech" {...register("course_name")} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="elig-inst">Institution type (optional)</Label>
+                    <Select id="elig-inst" {...register("institution_type")}>
+                      <option value="">Not specified</option>
+                      <option value="government">Government</option>
+                      <option value="grant_in_aid">Grant-in-aid</option>
+                      <option value="self_financed">Self-financed</option>
+                      <option value="private">Private</option>
+                      <option value="central">Central</option>
+                    </Select>
                   </div>
                 </div>
               ) : null}
 
               {step === 2 ? (
                 <div className="space-y-4">
-                  {needsAcademicPct ? (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="elig-pct">Latest qualifying percentage (optional)</Label>
-                      <Input
-                        id="elig-pct"
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        max={100}
-                        placeholder="e.g. 78.5"
-                        {...register("academic_percentage", {
-                          setValueAs: (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
-                        })}
-                      />
-                      {errors.academic_percentage ? (
-                        <p role="alert" className="text-xs text-red-700">
-                          {errors.academic_percentage.message}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {needsIncome ? (
-                    <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs text-slate-600">{t.eligibility.incomeBandNote}</p>
+                  <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-xs text-slate-600">{t.eligibility.incomeBandNote}</p>
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="elig-income">{t.eligibility.exactIncomeLabel}</Label>
                         <Input
@@ -220,7 +376,8 @@ export default function EligibilityAssessmentPage() {
                           min={0}
                           placeholder="e.g. 250000"
                           {...register("annual_family_income", {
-                            setValueAs: (v) => (v === "" || v === null || v === undefined ? undefined : Number(v)),
+                            setValueAs: (v) =>
+                              v === "" || v === null || v === undefined ? undefined : Number(v),
                           })}
                         />
                         {errors.annual_family_income ? (
@@ -246,6 +403,131 @@ export default function EligibilityAssessmentPage() {
                         ) : null}
                       </div>
                     </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="elig-pct">Qualifying percentage (optional)</Label>
+                      <Input
+                        id="elig-pct"
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        max={100}
+                        placeholder="e.g. 78.5"
+                        {...register("academic_percentage", {
+                          setValueAs: (v) =>
+                            v === "" || v === null || v === undefined ? undefined : Number(v),
+                        })}
+                      />
+                      {errors.academic_percentage ? (
+                        <p role="alert" className="text-xs text-red-700">
+                          {errors.academic_percentage.message}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="elig-category">Reservation category (optional)</Label>
+                      <Select id="elig-category" {...register("reservation_category")}>
+                        <option value="">Not specified</option>
+                        <option value="GENERAL">General</option>
+                        <option value="SC">SC</option>
+                        <option value="ST">ST</option>
+                        <option value="OBC">OBC / SEBC</option>
+                        <option value="EWS">EWS</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="elig-gender">Gender (optional)</Label>
+                      <Select id="elig-gender" {...register("gender")}>
+                        <option value="">Not specified</option>
+                        <option value="female">Female</option>
+                        <option value="male">Male</option>
+                        <option value="other">Other</option>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-6 text-sm text-slate-700">
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300"
+                        {...register("has_disability")}
+                      />
+                      Person with disability (PwD)
+                    </label>
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300"
+                        {...register("is_minority")}
+                      />
+                      Notified minority community
+                    </label>
+                  </div>
+
+                  {extraDescriptors.length > 0 ? (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Additional scheme-specific rules ({scheme.scheme_code})
+                      </p>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {extraDescriptors.map((desc) => (
+                          <div key={desc.key} className="space-y-1.5">
+                            <Label htmlFor={`extra-${desc.key}`}>{desc.label} (optional)</Label>
+                            {desc.isBoolean ? (
+                              <Select
+                                id={`extra-${desc.key}`}
+                                value={extraValues[desc.key] ?? ""}
+                                onChange={(e) =>
+                                  setExtraValues((prev) => ({
+                                    ...prev,
+                                    [desc.key]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <option value="">Not specified</option>
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                              </Select>
+                            ) : desc.options ? (
+                              <Select
+                                id={`extra-${desc.key}`}
+                                value={extraValues[desc.key] ?? ""}
+                                onChange={(e) =>
+                                  setExtraValues((prev) => ({
+                                    ...prev,
+                                    [desc.key]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <option value="">Not specified</option>
+                                {desc.options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : (
+                              <Input
+                                id={`extra-${desc.key}`}
+                                type={desc.isNumeric ? "number" : "text"}
+                                step={desc.isNumeric ? "0.01" : undefined}
+                                value={extraValues[desc.key] ?? ""}
+                                onChange={(e) =>
+                                  setExtraValues((prev) => ({
+                                    ...prev,
+                                    [desc.key]: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                            <p className="text-[11px] text-slate-500">{desc.description}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   ) : null}
                 </div>
               ) : null}
@@ -254,25 +536,20 @@ export default function EligibilityAssessmentPage() {
                 <div className="space-y-4">
                   <dl className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50 text-sm">
                     <div className="flex justify-between px-4 py-2.5">
-                      <dt className="text-slate-600">State of study</dt>
-                      <dd className="font-medium text-slate-900">{values.study_state || "—"}</dd>
+                      <dt className="text-slate-600">State of study / domicile</dt>
+                      <dd className="font-medium text-slate-900">
+                        {values.study_state || "—"} / {values.domicile_state || "Not specified"}
+                      </dd>
                     </div>
                     <div className="flex justify-between px-4 py-2.5">
                       <dt className="text-slate-600">Education level</dt>
                       <dd className="font-medium uppercase text-slate-900">
                         {values.education_level || "—"}
+                        {values.current_year_of_study
+                          ? ` (Year ${values.current_year_of_study})`
+                          : ""}
                       </dd>
                     </div>
-                    <div className="flex justify-between px-4 py-2.5">
-                      <dt className="text-slate-600">Course</dt>
-                      <dd className="font-medium text-slate-900">{values.course_name || "—"}</dd>
-                    </div>
-                    {values.academic_percentage !== undefined ? (
-                      <div className="flex justify-between px-4 py-2.5">
-                        <dt className="text-slate-600">Qualifying percentage</dt>
-                        <dd className="font-medium text-slate-900">{values.academic_percentage}%</dd>
-                      </div>
-                    ) : null}
                     <div className="flex justify-between px-4 py-2.5">
                       <dt className="text-slate-600">Annual family income</dt>
                       <dd className="font-medium text-slate-900">
@@ -281,15 +558,23 @@ export default function EligibilityAssessmentPage() {
                           : values.income_band || "Not provided (may return Insufficient information)"}
                       </dd>
                     </div>
+                    {values.reservation_category ? (
+                      <div className="flex justify-between px-4 py-2.5">
+                        <dt className="text-slate-600">Reservation category</dt>
+                        <dd className="font-medium text-slate-900">
+                          {values.reservation_category}
+                        </dd>
+                      </div>
+                    ) : null}
                   </dl>
                   <p className="text-xs text-slate-600">
-                    Submitting sends only these sanitized fields to the Scholarship Services deterministic rule engine. Allowed outcomes are: Potentially eligible, Not eligible based on known criteria, or Insufficient information.
+                    Submitting sends only these non-PII attributes to the Scholarship Services deterministic Python rule engine. No AI/LLM prose is used to decide eligibility.
                   </p>
                 </div>
               ) : null}
 
               {submitError ? (
-                <ErrorState title="Backend evaluation unavailable" message={submitError} />
+                <ErrorState title="Eligibility evaluation error" message={submitError} />
               ) : null}
 
               <div className="flex items-center justify-between border-t border-slate-100 pt-4">
@@ -310,7 +595,7 @@ export default function EligibilityAssessmentPage() {
                 ) : (
                   <Button type="submit" variant="accent" disabled={isSubmitting}>
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    {isSubmitting ? t.common.loading : "Request backend assessment"}
+                    {isSubmitting ? t.common.loading : "Evaluate deterministic eligibility"}
                   </Button>
                 )}
               </div>
@@ -319,16 +604,118 @@ export default function EligibilityAssessmentPage() {
         </Card>
 
         {result ? (
-          <Card>
+          <Card data-testid="c1-assessment-result">
             <CardHeader>
-              <CardTitle>Assessment result</CardTitle>
-              <div className="pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Deterministic C1 assessment result</CardTitle>
                 <EligibilityBadge status={result.eligibility_status} />
               </div>
+              <CardDescription>{result.explanation}</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm text-slate-700">
-              {result.income_evaluation_note ? <p>{result.income_evaluation_note}</p> : null}
-              <p className="text-xs text-slate-500">{result.disclaimer}</p>
+            <CardContent className="space-y-4 text-sm text-slate-700">
+              {result.warnings.length > 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                  {result.warnings.map((w) => (
+                    <p key={w}>{w}</p>
+                  ))}
+                </div>
+              ) : null}
+
+              {result.satisfied_criteria.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+                    Criteria satisfied ({result.satisfied_criteria.length})
+                  </h3>
+                  <ul className="space-y-2">
+                    {result.satisfied_criteria.map((crit) => (
+                      <li
+                        key={crit.rule_code}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs"
+                      >
+                        <div className="flex items-start gap-2 font-medium text-emerald-950">
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                          <span>{crit.description}</span>
+                        </div>
+                        <p className="mt-1 pl-5 text-emerald-900">{crit.reason}</p>
+                        <div className="mt-1.5 pl-5">
+                          <SourceReference
+                            label="Rule source"
+                            url={crit.source_reference}
+                            lastVerifiedAt={crit.last_verified_at}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {result.unmet_criteria.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-red-800">
+                    Criteria not satisfied ({result.unmet_criteria.length})
+                  </h3>
+                  <ul className="space-y-2">
+                    {result.unmet_criteria.map((crit) => (
+                      <li
+                        key={crit.rule_code}
+                        className="rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs"
+                      >
+                        <div className="flex items-start gap-2 font-medium text-red-950">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-700" />
+                          <span>{crit.description}</span>
+                        </div>
+                        <p className="mt-1 pl-5 text-red-900">{crit.reason}</p>
+                        {crit.exception_notes ? (
+                          <p className="mt-1 pl-5 text-slate-700">
+                            Exception note: {crit.exception_notes}
+                          </p>
+                        ) : null}
+                        <div className="mt-1.5 pl-5">
+                          <SourceReference
+                            label="Rule source"
+                            url={crit.source_reference}
+                            lastVerifiedAt={crit.last_verified_at}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {result.missing_information.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+                    Missing information ({result.missing_information.length})
+                  </h3>
+                  <ul className="space-y-2">
+                    {result.missing_information.map((crit) => (
+                      <li
+                        key={crit.rule_code}
+                        className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs"
+                      >
+                        <div className="flex items-start gap-2 font-medium text-amber-950">
+                          <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                          <span>{crit.description}</span>
+                        </div>
+                        <p className="mt-1 pl-5 text-amber-900">{crit.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                <Link
+                  href={`/documents?scheme=${encodeURIComponent(scheme.scheme_code)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  View required documents for {scheme.scheme_code}
+                </Link>
+                <p className="text-xs text-slate-500">{result.disclaimer}</p>
+              </div>
             </CardContent>
           </Card>
         ) : null}

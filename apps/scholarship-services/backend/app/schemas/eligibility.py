@@ -6,12 +6,36 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import Field, field_validator
-
 from shared.common.constants import DISALLOWED_PII_FIELDS
 from shared.common.enums import EducationLevel, EligibilityStatus, IncomeBand, InstitutionType
 from shared.schemas.common import StrictBaseModel
 
 _EXTRA_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+_DISALLOWED_EXTRA_KEY_SUBSTRINGS: tuple[str, ...] = (
+    "aadhaar",
+    "aadhar",
+    "pan_number",
+    "bank_account",
+    "bank_acct",
+    "ifsc",
+    "upi",
+    "password",
+    "passwd",
+    "otp",
+    "cvv",
+    "secret",
+    "api_key",
+    "token",
+    "credit_card",
+    "debit_card",
+    "phone",
+    "mobile",
+    "email",
+    "ration_card",
+    "dob",
+    "date_of_birth",
+    "address",
+)
 _MAX_EXTRA_ATTRIBUTES = 20
 _MAX_EXTRA_LIST_ITEMS = 20
 _MAX_STRING_LEN = 128
@@ -94,7 +118,9 @@ class StudentEligibilityProfile(StrictBaseModel):
                 f"extra_scheme_attributes supports at most {_MAX_EXTRA_ATTRIBUTES} keys."
             )
         for key, item in value.items():
-            if key in DISALLOWED_PII_FIELDS:
+            if key in DISALLOWED_PII_FIELDS or any(
+                sub in key.casefold() for sub in _DISALLOWED_EXTRA_KEY_SUBSTRINGS
+            ):
                 raise ValueError(f"Disallowed PII attribute '{key}' is not accepted.")
             if not _EXTRA_KEY_PATTERN.fullmatch(key):
                 raise ValueError(f"Invalid attribute key '{key}'.")
@@ -104,9 +130,7 @@ class StudentEligibilityProfile(StrictBaseModel):
                 raise ValueError(f"Attribute '{key}' exceeds maximum length.")
             if isinstance(item, list):
                 if len(item) > _MAX_EXTRA_LIST_ITEMS:
-                    raise ValueError(
-                        f"Attribute '{key}' exceeds {_MAX_EXTRA_LIST_ITEMS} items."
-                    )
+                    raise ValueError(f"Attribute '{key}' exceeds {_MAX_EXTRA_LIST_ITEMS} items.")
                 for entry in item:
                     if len(entry) > _MAX_STRING_LEN:
                         raise ValueError(f"List entry in '{key}' exceeds maximum length.")

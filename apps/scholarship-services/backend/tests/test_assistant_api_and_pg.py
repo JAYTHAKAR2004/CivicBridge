@@ -342,9 +342,10 @@ def test_mock_llm_cannot_override_c1_status_or_inject_fake_urls() -> None:
         )
         assert r.status_code == 200
         body = r.json()
-        assert body["llm_used"] is True
-        assert body["llm_status"] == "ok"
-        # Fake URL must be stripped from both prose and citation list
+        assert body["llm_used"] is False
+        assert body["llm_status"] == "fallback_validation"
+        assert "officially approved" not in body["assistant_message"].lower()
+        # Fake URL must be stripped/excluded from both prose and citation list
         assert "https://scam.example/apply" not in body["assistant_message"]
         assert all("scam.example" not in c["source_url"] for c in body["citations"])
         # Authoritative C1 deterministic outcome remains not_eligible (income > 6 lakh cap)
@@ -361,3 +362,292 @@ def test_mock_llm_cannot_override_c1_status_or_inject_fake_urls() -> None:
             ).status_code
             == 204
         )
+
+
+@pytest.mark.skipif(
+    not RUN_PG_TESTS, reason="Set RUN_POSTGRES_INTEGRATION_TESTS=1 to run against Postgres"
+)
+def test_assistant_concurrent_turns_rollback_and_delete_races_pg() -> None:
+    """Real multi-session PostgreSQL verification for C6-05 locking, ordering, rollback, and deletion races."""
+    import asyncio
+    import itertools
+
+    from shared.common.enums import Language
+
+    from app.core.exceptions import AppError
+    from app.schemas.assistant import AssistantChatRequest
+    from app.services.assistant.session import hash_owner_session
+
+    db_url = os.environ["SCHOLARSHIPS_DATABASE_URL"]
+    owner_hash = hash_owner_session(
+        "concurrent-test-token-0123456789abcdef012345",
+        "pg-test-secret-with-at-least-32-chars-9876",
+    )
+
+    async def _run() -> None:
+        engine = create_async_engine(db_url, poolclass=NullPool, future=True)
+        factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+        try:
+            # Seed schemes & chunks once so full service.chat() works end-to-end.
+            async with factory() as seed_session, seed_session.begin():
+                await seed_official_scholarships(seed_session)
+                await ingest_scholarship_chunks(
+                    seed_session, embedding_provider=DisabledEmbeddingProvider()
+                )
+
+            def _make_service(session: AsyncSession) -> ScholarshipAssistantService:
+                discovery_repo = ScholarshipDiscoveryRepository(session)
+                eligibility_repo = ScholarshipEligibilityRepository(session)
+                retrieval_repo = ScholarshipRetrievalRepository(session)
+                handlers = AssistantToolHandlers(
+                    discovery_service=ScholarshipDiscoveryService(discovery_repo),
+                    retrieval_service=HybridRetrievalService(
+                        repository=retrieval_repo,
+                        embedding_provider=DisabledEmbeddingProvider(),
+                        rrf_k=60,
+                    ),
+                    eligibility_service=EligibilityEvaluationService(eligibility_repo),
+                    document_service=DocumentGuidanceService(discovery_repo),
+                )
+                return ScholarshipAssistantService(
+                    conversation_manager=ConversationManager(
+                        session, ttl_days=7, max_history_turns=8
+                    ),
+                    handlers=handlers,
+                    llm_provider=DisabledLLMProvider(),
+                )
+
+            # 1. Create initial conversation (2 messages: user + assistant).
+            async with factory() as init_session:
+                init_mgr = ConversationManager(init_session, ttl_days=7, max_history_turns=8)
+                conv = await init_mgr.get_or_create(
+                    owner_session_hash=owner_hash,
+                    conversation_key=None,
+                    language=Language.EN,
+                    for_update=True,
+                )
+                conv_key = conv.conversation_key
+                conv_uuid = conv.id
+                await init_mgr.append_turn(
+                    conversation=conv,
+                    user_message="Initial question about scholarships",
+                    assistant_message="Initial grounded answer",
+                    language=Language.EN,
+                    detected_intent="scholarship_discovery",
+                    merged_context={},
+                    assistant_metadata={},
+                )
+                await init_session.commit()
+
+            # 2. Two simultaneous full service.chat() calls on distinct DB connections/sessions.
+            start_barrier = asyncio.Barrier(2)
+
+            async def _concurrent_chat_turn(text: str) -> str:
+                async with factory() as turn_session:
+                    svc = _make_service(turn_session)
+                    await start_barrier.wait()
+                    res = await svc.chat(
+                        owner_session_hash=owner_hash,
+                        request=AssistantChatRequest(conversation_id=conv_key, message=text),
+                    )
+                    await turn_session.commit()
+                    return res.conversation_id
+
+            res_a, res_b = await asyncio.gather(
+                _concurrent_chat_turn("What documents do I need for MYSY?"),
+                _concurrent_chat_turn("Which Gujarat scholarships support B.Tech?"),
+            )
+            assert res_a == conv_key
+            assert res_b == conv_key
+
+            # Verify message_count consistency, exact DB row count, strict monotonic timestamps,
+            # and non-interleaved user/assistant role alternation.
+            async with factory() as check_session:
+                conv_row = (
+                    await check_session.execute(
+                        select(AssistantConversation).where(
+                            AssistantConversation.conversation_key == conv_key
+                        )
+                    )
+                ).scalar_one()
+                msgs = list(
+                    (
+                        await check_session.execute(
+                            select(AssistantMessage)
+                            .where(AssistantMessage.conversation_id == conv_row.id)
+                            .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert conv_row.message_count == 6
+                assert len(msgs) == 6
+                assert [m.role for m in msgs] == [
+                    "user",
+                    "assistant",
+                    "user",
+                    "assistant",
+                    "user",
+                    "assistant",
+                ]
+                for prev, curr in itertools.pairwise(msgs):
+                    assert curr.created_at > prev.created_at
+
+            # 3. Transaction rollback consistency: uncommitted turn leaves count/messages intact.
+            async with factory() as rb_session:
+                rb_mgr = ConversationManager(rb_session, ttl_days=7, max_history_turns=8)
+                rb_conv = await rb_mgr.get_or_create(
+                    owner_session_hash=owner_hash,
+                    conversation_key=conv_key,
+                    language=Language.EN,
+                    for_update=True,
+                )
+                await rb_mgr.append_turn(
+                    conversation=rb_conv,
+                    user_message="ROLLED_BACK_SENTINEL_MSG",
+                    assistant_message="Should never persist",
+                    language=Language.EN,
+                    detected_intent="scholarship_discovery",
+                    merged_context={"education_level": "pg"},
+                    assistant_metadata={},
+                )
+                await rb_session.rollback()
+
+            async with factory() as after_rb_session:
+                conv_after_rb = (
+                    await after_rb_session.execute(
+                        select(AssistantConversation).where(
+                            AssistantConversation.conversation_key == conv_key
+                        )
+                    )
+                ).scalar_one()
+                msg_count_after_rb = await after_rb_session.scalar(
+                    select(func.count())
+                    .select_from(AssistantMessage)
+                    .where(AssistantMessage.conversation_id == conv_uuid)
+                )
+                sentinel_count = await after_rb_session.scalar(
+                    select(func.count())
+                    .select_from(AssistantMessage)
+                    .where(AssistantMessage.content == "ROLLED_BACK_SENTINEL_MSG")
+                )
+                assert conv_after_rb.message_count == 6
+                assert msg_count_after_rb == 6
+                assert sentinel_count == 0
+                assert "education_level" not in (conv_after_rb.context_attributes or {})
+
+            # 4a. Delete race (stale unlocked reader tries to append after delete commits).
+            async with factory() as stale_reader, factory() as deleter:
+                r_mgr = ConversationManager(stale_reader, ttl_days=7, max_history_turns=8)
+                d_mgr = ConversationManager(deleter, ttl_days=7, max_history_turns=8)
+
+                stale_conv = await r_mgr.get_or_create(
+                    owner_session_hash=owner_hash,
+                    conversation_key=conv_key,
+                    language=Language.EN,
+                    for_update=False,
+                )
+                await d_mgr.delete_owned(owner_session_hash=owner_hash, conversation_key=conv_key)
+                await deleter.commit()
+
+                with pytest.raises(AppError) as exc_info:
+                    await r_mgr.append_turn(
+                        conversation=stale_conv,
+                        user_message="After delete message",
+                        assistant_message="Should fail cleanly",
+                        language=Language.EN,
+                        detected_intent="scholarship_discovery",
+                        merged_context={},
+                        assistant_metadata={},
+                    )
+                assert exc_info.value.status_code == 404
+                assert exc_info.value.code == "CONVERSATION_NOT_FOUND"
+                assert exc_info.value.retryable is True
+
+            async with factory() as orphan_check_a:
+                assert (
+                    await orphan_check_a.scalar(
+                        select(func.count())
+                        .select_from(AssistantMessage)
+                        .where(AssistantMessage.conversation_id == conv_uuid)
+                    )
+                    == 0
+                )
+
+            # 4b. Delete race (simultaneous locked chat turn vs delete on separate connections).
+            async with factory() as init2_session:
+                init2_mgr = ConversationManager(init2_session, ttl_days=7, max_history_turns=8)
+                conv2 = await init2_mgr.get_or_create(
+                    owner_session_hash=owner_hash,
+                    conversation_key=None,
+                    language=Language.EN,
+                    for_update=True,
+                )
+                conv2_key = conv2.conversation_key
+                conv2_uuid = conv2.id
+                await init2_session.commit()
+
+            race_barrier = asyncio.Barrier(2)
+
+            async def _race_turn() -> None:
+                async with factory() as s:
+                    mgr = ConversationManager(s, ttl_days=7, max_history_turns=8)
+                    await race_barrier.wait()
+                    c = await mgr.get_or_create(
+                        owner_session_hash=owner_hash,
+                        conversation_key=conv2_key,
+                        language=Language.EN,
+                        for_update=True,
+                    )
+                    await mgr.append_turn(
+                        conversation=c,
+                        user_message="Racing turn",
+                        assistant_message="Racing reply",
+                        language=Language.EN,
+                        detected_intent="scholarship_discovery",
+                        merged_context={},
+                        assistant_metadata={},
+                    )
+                    await s.commit()
+
+            async def _race_delete() -> None:
+                async with factory() as s:
+                    mgr = ConversationManager(s, ttl_days=7, max_history_turns=8)
+                    await race_barrier.wait()
+                    await mgr.delete_owned(
+                        owner_session_hash=owner_hash, conversation_key=conv2_key
+                    )
+                    await s.commit()
+
+            outcomes = await asyncio.gather(_race_turn(), _race_delete(), return_exceptions=True)
+            turn_outcome, delete_outcome = outcomes
+            # Delete must never fail unexpectedly; if delete wins first, turn gets 404 CONVERSATION_NOT_FOUND.
+            assert delete_outcome is None
+            if turn_outcome is not None:
+                assert isinstance(turn_outcome, AppError)
+                assert turn_outcome.status_code == 404
+                assert turn_outcome.code == "CONVERSATION_NOT_FOUND"
+
+            async with factory() as final_check:
+                assert (
+                    await final_check.scalar(
+                        select(func.count())
+                        .select_from(AssistantConversation)
+                        .where(AssistantConversation.id == conv2_uuid)
+                    )
+                    == 0
+                )
+                assert (
+                    await final_check.scalar(
+                        select(func.count())
+                        .select_from(AssistantMessage)
+                        .where(AssistantMessage.conversation_id == conv2_uuid)
+                    )
+                    == 0
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run())

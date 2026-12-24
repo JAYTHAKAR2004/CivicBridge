@@ -133,8 +133,9 @@ class _FakeLLMProvider:
         self, *, system_prompt: str, user_payload: str
     ) -> LLMGenerationResult:
         self.calls += 1
-        assert "<retrieved_evidence untrusted=\"true\">" in user_payload
-        assert "<user_message untrusted=\"true\">" in user_payload
+        assert '"untrusted_retrieved_evidence"' in user_payload
+        assert '"untrusted_user_message"' in user_payload
+        assert '"authoritative_verified_data"' in user_payload
         if self._fail is not None:
             raise self._fail
         assert self._draft_json is not None

@@ -6,6 +6,7 @@ Gemini is used via LangChain (`langchain-google-genai`) ONLY for natural-languag
 explanation — never for eligibility decisions or ungrounded scholarship facts.
 """
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -119,6 +120,13 @@ class LangChainGeminiProvider:
         self._max_output_tokens = max_output_tokens
         self._api_key = api_key.strip()
         self._chat_model = chat_model
+        self._cached_client: object | None = chat_model
+
+    def __repr__(self) -> str:
+        return (
+            f"LangChainGeminiProvider(model_name={self._model_name!r}, "
+            f"timeout_seconds={self._timeout_seconds!r}, api_key='[REDACTED]')"
+        )
 
     @property
     def provider_name(self) -> str:
@@ -133,11 +141,11 @@ class LangChainGeminiProvider:
         return True
 
     def _get_client(self):
-        if self._chat_model is not None:
-            return self._chat_model
+        if self._cached_client is not None:
+            return self._cached_client
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        return ChatGoogleGenerativeAI(
+        self._cached_client = ChatGoogleGenerativeAI(
             model=self._model_name,
             google_api_key=self._api_key,
             temperature=0.0,
@@ -145,6 +153,7 @@ class LangChainGeminiProvider:
             timeout=self._timeout_seconds,
             max_retries=self._max_retries,
         )
+        return self._cached_client
 
     async def generate_explanation(
         self, *, system_prompt: str, user_payload: str
@@ -152,14 +161,23 @@ class LangChainGeminiProvider:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         started = time.perf_counter()
+        # Outer wall-clock timeout prevents stalled SDK retries from holding workers/connections (C6-07).
+        outer_timeout = max(0.05, self._timeout_seconds * (self._max_retries + 1) + 2.0)
         try:
             client = self._get_client()
-            response = await client.ainvoke(
-                [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_payload),
-                ]
+            response = await asyncio.wait_for(
+                client.ainvoke(
+                    [
+                        SystemMessage(content=system_prompt),
+                        HumanMessage(content=user_payload),
+                    ]
+                ),
+                timeout=outer_timeout,
             )
+        except TimeoutError:
+            raise LLMProviderError("Gemini invocation timed out.") from None
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:  # noqa: BLE001 - sanitize external SDK failures
             raise LLMProviderError(f"Gemini invocation failed ({type(exc).__name__}).") from None
 
@@ -167,8 +185,7 @@ class LangChainGeminiProvider:
         content = getattr(response, "content", "")
         if isinstance(content, list):
             content = "".join(
-                part.get("text", "") if isinstance(part, dict) else str(part)
-                for part in content
+                part.get("text", "") if isinstance(part, dict) else str(part) for part in content
             )
         draft = parse_llm_draft_json(str(content))
 

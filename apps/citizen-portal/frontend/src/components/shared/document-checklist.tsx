@@ -2,6 +2,7 @@
 
 import { CheckSquare, ExternalLink, Square } from "lucide-react";
 
+import { SourceReference } from "@/components/shared/source-reference";
 import { Badge } from "@/components/ui/badge";
 import { isSafeHttpsUrl } from "@/lib/utils";
 import type { DocumentItem } from "@/types";
@@ -19,6 +20,7 @@ export function DocumentChecklist({
     <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
       {items.map((doc) => {
         const checked = checkedCodes.has(doc.document_code);
+        const descriptionText = doc.purpose || doc.description;
         return (
           <li key={doc.document_code} className="flex items-start gap-3 p-4">
             <button
@@ -34,7 +36,7 @@ export function DocumentChecklist({
                 <Square className="h-5 w-5" />
               )}
             </button>
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={
@@ -49,21 +51,43 @@ export function DocumentChecklist({
                   {doc.is_mandatory ? "Mandatory" : "Conditional"}
                 </Badge>
               </div>
-              {doc.purpose ? <p className="text-xs text-slate-600">{doc.purpose}</p> : null}
+              {descriptionText ? <p className="text-xs text-slate-600">{descriptionText}</p> : null}
               {doc.condition_note ? (
                 <p className="text-xs text-amber-800">{doc.condition_note}</p>
               ) : null}
-              {isSafeHttpsUrl(doc.official_instruction_ref) ? (
-                <a
-                  href={doc.official_instruction_ref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800"
-                >
-                  Official instructions
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
+              {doc.issuing_authority ? (
+                <p className="text-xs text-slate-600">
+                  Issuing authority: {doc.issuing_authority}
+                </p>
               ) : null}
+              {doc.accepted_formats?.length ? (
+                <p className="text-xs text-slate-600">
+                  Accepted formats: {doc.accepted_formats.join(", ")}
+                </p>
+              ) : null}
+              {doc.instructions ? (
+                <p className="text-xs text-slate-600">{doc.instructions}</p>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
+                {isSafeHttpsUrl(doc.official_instruction_ref) ? (
+                  <a
+                    href={doc.official_instruction_ref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800"
+                  >
+                    Official instructions
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                ) : null}
+                {doc.source_reference ? (
+                  <SourceReference
+                    label="Official source"
+                    url={doc.source_reference}
+                    lastVerifiedAt={doc.last_verified_at}
+                  />
+                ) : null}
+              </div>
             </div>
           </li>
         );

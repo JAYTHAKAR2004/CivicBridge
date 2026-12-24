@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     scholarships_assistant_conversation_ttl_days: int = Field(default=7, ge=1, le=90)
     scholarships_assistant_session_cookie_name: str = "cb_assistant_session"
     scholarships_assistant_rate_limit_per_minute: int = Field(default=30, ge=1, le=300)
+    scholarships_assistant_purge_interval_seconds: int = Field(default=3600, ge=60, le=86400)
 
     @field_validator("scholarships_database_url")
     @classmethod
@@ -87,6 +88,20 @@ class Settings(BaseSettings):
         if not value.startswith(("https://", "http://")):
             raise ValueError("SCHOLARSHIPS_PUBLIC_URL must start with https:// or http://.")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def validate_llm_configuration(self) -> "Settings":
+        """Fail fast if Gemini LLM provider is enabled without required config (C6-14)."""
+        if self.scholarships_llm_provider == "gemini":
+            if not self.scholarships_gemini_api_key.strip():
+                raise ValueError(
+                    "SCHOLARSHIPS_GEMINI_API_KEY is required when SCHOLARSHIPS_LLM_PROVIDER=gemini."
+                )
+            if not self.scholarships_gemini_model.strip():
+                raise ValueError(
+                    "SCHOLARSHIPS_GEMINI_MODEL is required when SCHOLARSHIPS_LLM_PROVIDER=gemini."
+                )
+        return self
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

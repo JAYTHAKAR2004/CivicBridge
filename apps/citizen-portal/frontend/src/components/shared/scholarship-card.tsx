@@ -28,23 +28,30 @@ export function ScholarshipCard({
       ? formatDate(scheme.application_deadline)
       : t.common.notPublished;
 
+  const benefitSummary =
+    typeof scheme.financial_benefits?.summary === "string" && scheme.financial_benefits.summary
+      ? scheme.financial_benefits.summary
+      : scheme.summary;
+
   return (
     <Card className="flex h-full flex-col transition-colors hover:border-slate-300">
       <CardContent className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="navy">{t.categories[scheme.coverage]}</Badge>
+              <Badge variant="navy">{t.categories[scheme.coverage] ?? scheme.coverage}</Badge>
               {scheme.categories.map((cat) => (
                 <Badge key={cat} variant="neutral">
-                  {t.categories[cat]}
+                  {t.categories[cat] ?? cat}
                 </Badge>
               ))}
-              {scheme.is_demo_sample ? <Badge variant="warning">Preview Placeholder</Badge> : null}
               {scheme.is_stale ? <Badge variant="warning">Needs reverification</Badge> : null}
             </div>
             <h3 className="pt-1 text-base font-semibold leading-snug text-slate-900">
-              <Link href={`/scholarships/${scheme.scheme_code}`} className="hover:text-teal-700">
+              <Link
+                href={`/scholarships/${encodeURIComponent(scheme.scheme_code)}`}
+                className="hover:text-teal-700"
+              >
                 {scheme.name}
               </Link>
             </h3>
@@ -68,15 +75,21 @@ export function ScholarshipCard({
         </div>
 
         <div className="space-y-2 text-sm text-slate-700">
-          {scheme.financial_benefits.summary ? (
-            <p className="line-clamp-2 text-sm text-slate-700">
-              {scheme.financial_benefits.summary}
-            </p>
+          {scheme.summary ? (
+            <p className="line-clamp-2 text-sm text-slate-700">{scheme.summary}</p>
+          ) : null}
+          {benefitSummary && benefitSummary !== scheme.summary ? (
+            <p className="line-clamp-2 text-xs text-slate-600">{benefitSummary}</p>
           ) : null}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
             {scheme.education_levels?.length ? (
               <span className="font-medium uppercase text-slate-700">
                 {scheme.education_levels.join(" / ")}
+              </span>
+            ) : null}
+            {typeof scheme.income_ceiling_inr === "number" ? (
+              <span>
+                Income cap: ₹{scheme.income_ceiling_inr.toLocaleString("en-IN")}/yr
               </span>
             ) : null}
             <span className="inline-flex items-center gap-1">
@@ -93,15 +106,15 @@ export function ScholarshipCard({
         ) : null}
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={`/scholarships/${scheme.scheme_code}`}
+              href={`/scholarships/${encodeURIComponent(scheme.scheme_code)}`}
               className="rounded-lg bg-navy-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-800"
             >
               {t.common.viewDetails}
             </Link>
             <Link
-              href={`/eligibility/${scheme.scheme_code}`}
+              href={`/eligibility/${encodeURIComponent(scheme.scheme_code)}`}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
             >
               {t.common.checkEligibility}

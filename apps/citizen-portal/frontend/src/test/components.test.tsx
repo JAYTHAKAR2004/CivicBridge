@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { EligibilityBadge } from "@/components/shared/eligibility-badge";
 import { ProgressIndicator } from "@/components/shared/progress-indicator";
 import { DisclaimerBanner } from "@/components/ui/status-states";
-import { EndpointUnavailableError } from "@/lib/api/client";
+import { ApiClientError } from "@/lib/api/client";
 import { evaluateEligibility } from "@/lib/api/eligibility";
 import { LanguageProvider } from "@/lib/i18n/language-provider";
 
@@ -58,13 +58,35 @@ describe("core UI components and API boundaries", () => {
     expect(screen.getByText("50%")).toBeInTheDocument();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("never calculates eligibility in the browser when backend endpoint is unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "UPSTREAM_UNAVAILABLE",
+              message: "Unable to reach the scholarship service.",
+              request_id: "req-unavail",
+              retryable: true,
+            },
+          }),
+          { status: 502, headers: { "Content-Type": "application/json" } }
+        )
+      )
+    );
+
     await expect(
       evaluateEligibility({
-        scheme_codes: ["sample_scheme"],
+        scheme_codes: ["GJ-MYSY-UG"],
         student_attributes: { study_state: "Gujarat", education_level: "ug" },
         lang: "en",
       })
-    ).rejects.toBeInstanceOf(EndpointUnavailableError);
+    ).rejects.toBeInstanceOf(ApiClientError);
   });
 });

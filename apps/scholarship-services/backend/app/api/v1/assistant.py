@@ -63,6 +63,7 @@ def get_assistant_service(
         ),
         eligibility_service=EligibilityEvaluationService(eligibility_repo),
         document_service=DocumentGuidanceService(discovery_repo),
+        rrf_k=settings.scholarships_rrf_k,
     )
     conv_manager = ConversationManager(
         session,
@@ -97,8 +98,8 @@ async def chat_with_assistant(
     limiter: Annotated[SlidingWindowRateLimiter, Depends(get_assistant_rate_limiter)],
 ) -> AssistantChatResponse:
     raw_token, owner_hash, is_new = resolve_or_mint_session(request, settings)
-    client_host = request.client.host if request.client else "unknown"
-    limiter.check(f"{client_host}:{owner_hash[:12]}")
+    client_host = request.client.host if request.client else None
+    limiter.check_client_and_session(client_host=client_host, owner_hash=owner_hash, scope="chat")
 
     result = await service.chat(owner_session_hash=owner_hash, request=payload)
     await session.commit()
@@ -122,8 +123,14 @@ async def list_assistant_conversations(
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[ScholarshipAssistantService, Depends(get_assistant_service)],
+    limiter: Annotated[SlidingWindowRateLimiter, Depends(get_assistant_rate_limiter)],
 ) -> AssistantConversationListResponse:
     raw_token, owner_hash = require_existing_session(request, settings)
+    limiter.check_client_and_session(
+        client_host=request.client.host if request.client else None,
+        owner_hash=owner_hash,
+        scope="read",
+    )
     attach_session_cookies_and_csrf(
         response,
         raw_token=raw_token,
@@ -140,13 +147,21 @@ async def list_assistant_conversations(
     summary="Retrieve a single conversation owned by the current anonymous session",
 )
 async def get_assistant_conversation(
-    conversation_id: Annotated[str, Path(min_length=6, max_length=64, pattern=r"^conv_[A-Za-z0-9_-]+$")],
+    conversation_id: Annotated[
+        str, Path(min_length=6, max_length=64, pattern=r"^conv_[A-Za-z0-9_-]+$")
+    ],
     request: Request,
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[ScholarshipAssistantService, Depends(get_assistant_service)],
+    limiter: Annotated[SlidingWindowRateLimiter, Depends(get_assistant_rate_limiter)],
 ) -> AssistantConversationDetailResponse:
     raw_token, owner_hash = require_existing_session(request, settings)
+    limiter.check_client_and_session(
+        client_host=request.client.host if request.client else None,
+        owner_hash=owner_hash,
+        scope="read",
+    )
     attach_session_cookies_and_csrf(
         response,
         raw_token=raw_token,
@@ -165,13 +180,21 @@ async def get_assistant_conversation(
     summary="Delete an owned conversation (CSRF and Origin protected)",
 )
 async def delete_assistant_conversation(
-    conversation_id: Annotated[str, Path(min_length=6, max_length=64, pattern=r"^conv_[A-Za-z0-9_-]+$")],
+    conversation_id: Annotated[
+        str, Path(min_length=6, max_length=64, pattern=r"^conv_[A-Za-z0-9_-]+$")
+    ],
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[ScholarshipAssistantService, Depends(get_assistant_service)],
+    limiter: Annotated[SlidingWindowRateLimiter, Depends(get_assistant_rate_limiter)],
 ) -> Response:
     raw_token, owner_hash = require_existing_session(request, settings)
+    limiter.check_client_and_session(
+        client_host=request.client.host if request.client else None,
+        owner_hash=owner_hash,
+        scope="delete",
+    )
     validate_origin_and_csrf(request, raw_token=raw_token, settings=settings)
     await service.delete_conversation(
         owner_session_hash=owner_hash,

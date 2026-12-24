@@ -15,6 +15,8 @@ import logging
 import time
 from typing import Any
 
+from shared.common.enums import EligibilityStatus, Language
+
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
@@ -31,12 +33,17 @@ from app.schemas.scholarships import ScholarshipSummaryResponse
 from app.services.assistant.conversation_manager import (
     ConversationManager,
     merge_context_attributes,
+    merge_inferred_context_attributes,
 )
 from app.services.assistant.handlers import AssistantToolHandlers
-from app.services.assistant.intent import AssistantIntent, classify_intent
+from app.services.assistant.intent import AssistantIntent, classify_intent, detect_language
 from app.services.assistant.llm_provider import AssistantLLMProvider
+from app.services.assistant.privacy import (
+    build_privacy_clarification_message,
+    redact_history_entries,
+    sanitize_user_text,
+)
 from app.services.assistant.response_composer import ASSISTANT_DISCLAIMER, compose_response
-from shared.common.enums import EligibilityStatus, Language
 
 logger = logging.getLogger(__name__)
 
@@ -63,51 +70,139 @@ class ScholarshipAssistantService:
     ) -> AssistantChatResponse:
         total_started = time.perf_counter()
 
-        # 1. Load or create owned conversation
+        # 1. Load or create owned conversation (C6-05: row-level lock on existing conversations)
         existing_lang = request.language or Language.EN
-        conversation = await self._conversations.get_or_create(
-            owner_session_hash=owner_session_hash,
-            conversation_key=request.conversation_id,
-            language=existing_lang,
-        )
+        if request.conversation_id is not None:
+            conversation = await self._conversations.get_or_create(
+                owner_session_hash=owner_session_hash,
+                conversation_key=request.conversation_id,
+                language=existing_lang,
+                for_update=True,
+            )
+        else:
+            conversation = await self._conversations.get_or_create(
+                owner_session_hash=owner_session_hash,
+                conversation_key=request.conversation_id,
+                language=existing_lang,
+            )
         prior_messages = await self._conversations.get_recent_messages(conversation)
         has_prior = len(prior_messages) > 0
 
+        # 2. Centralized privacy boundary BEFORE any retrieval, embedding, or LLM call.
+        privacy = sanitize_user_text(request.message)
+
         # Keep existing conversation language when caller didn't override explicitly.
         effective_explicit_lang = request.language
-        if effective_explicit_lang is None and has_prior and conversation.language in ("en", "gu", "hi"):
+        if (
+            effective_explicit_lang is None
+            and has_prior
+            and conversation.language in ("en", "gu", "hi")
+        ):
             # Allow script auto-detection to override only if non-ASCII Indic script is typed.
-            probe = classify_intent(request.message, explicit_language=None, has_prior_context=True)
+            detected_lang, _ = detect_language(request.message, explicit_language=None)
             effective_explicit_lang = (
-                probe.language
-                if probe.language is not Language.EN
+                detected_lang
+                if detected_lang is not Language.EN
                 else Language(conversation.language)
             )
 
-        # 2. Deterministic intent & language understanding
+        if not privacy.allow_external_processing:
+            safe_lang, _ = detect_language(
+                request.message, explicit_language=effective_explicit_lang
+            )
+            clarification_msg = build_privacy_clarification_message(safe_lang.value)
+            merged_context = dict(conversation.context_attributes or {})
+            if request.context is not None:
+                merged_context = merge_context_attributes(
+                    merged_context,
+                    request.context.model_dump(mode="python", exclude_none=True),
+                )
+            await self._conversations.append_turn(
+                conversation=conversation,
+                user_message=privacy.stored_message,
+                assistant_message=clarification_msg,
+                language=safe_lang,
+                detected_intent=AssistantIntent.FOLLOW_UP_CLARIFICATION.value,
+                merged_context=merged_context,
+                assistant_metadata={
+                    "llm_status": "skipped_privacy",
+                    "retrieval_method": "skipped_privacy",
+                    "translation_fallback": False,
+                    "cited_urls": [],
+                    "redacted_categories": list(privacy.redacted_categories),
+                },
+            )
+            total_latency_ms = round((time.perf_counter() - total_started) * 1000, 2)
+            logger.info(
+                "Assistant turn short-circuited at privacy boundary",
+                extra={
+                    "extra_data": {
+                        "conversation_id": conversation.conversation_key,
+                        "language": safe_lang.value,
+                        "retrieval_method": "skipped_privacy",
+                        "llm_status": "skipped_privacy",
+                        "sensitive_data_detected": True,
+                        "external_processing_skipped": True,
+                        "redacted_categories": list(privacy.redacted_categories),
+                        "short_circuit_reason": privacy.short_circuit_reason,
+                        "total_latency_ms": total_latency_ms,
+                    }
+                },
+            )
+            return AssistantChatResponse(
+                conversation_id=conversation.conversation_key,
+                assistant_message=clarification_msg,
+                detected_intent=AssistantIntent.FOLLOW_UP_CLARIFICATION,
+                language=safe_lang,
+                relevant_scholarships=[],
+                eligibility_results=[],
+                document_guidance=[],
+                citations=[],
+                follow_up_questions=[
+                    "Please rephrase your scholarship question without personal IDs or credentials."
+                ],
+                clarification_required=True,
+                llm_used=False,
+                llm_status="skipped_privacy",
+                translation_fallback=False,
+                disclaimer=ASSISTANT_DISCLAIMER,
+            )
+
+        # 3. Deterministic intent & language understanding (operates on redacted text only)
         analysis = classify_intent(
-            request.message,
+            privacy.safe_message,
             explicit_language=effective_explicit_lang,
             has_prior_context=has_prior,
         )
 
-        # Merge minimal non-PII attributes (explicit request.context + extracted slots)
+        # Merge minimal non-PII attributes with strict precedence (Phase C6-02 / R-06):
+        # 1. Existing conversation attributes are preserved (free-text never overwrites them).
+        # 2. High-confidence free-text extractions only fill missing fields (and are skipped
+        #    entirely when the message contained redacted sensitive data).
+        # 3. Explicit, Pydantic-validated `request.context` always takes highest precedence.
+        # Confirmation-state workflow (pending vs confirmed) is deferred to avoid adding a
+        # schema migration or breaking the existing API contract (R-07).
         merged_context: dict[str, Any] = dict(conversation.context_attributes or {})
-        merged_context = merge_context_attributes(merged_context, analysis.extracted_attributes)
+        if not privacy.contains_sensitive_data:
+            merged_context = merge_inferred_context_attributes(
+                merged_context, analysis.extracted_attributes
+            )
         if request.context is not None:
             merged_context = merge_context_attributes(
                 merged_context,
                 request.context.model_dump(mode="python", exclude_none=True),
             )
 
-        # 3. Single retrieval source: Phase C5
+        # 4. Single retrieval source: Phase C5 (receives redacted text ONLY)
         retrieval_started = time.perf_counter()
         evidence: list[RetrievalResultItemSchema] = []
         retrieval_method = "skipped"
         if analysis.intent is not AssistantIntent.OUT_OF_SCOPE:
-            target_scheme = analysis.mentioned_schemes[0] if len(analysis.mentioned_schemes) == 1 else None
+            target_scheme = (
+                analysis.mentioned_schemes[0] if len(analysis.mentioned_schemes) == 1 else None
+            )
             retrieval_res = await self._handlers.search_evidence(
-                query=request.message,
+                query=privacy.safe_message,
                 language=analysis.language,
                 scheme_code=target_scheme,
                 education_level=merged_context.get("education_level"),
@@ -134,14 +229,11 @@ class ScholarshipAssistantService:
             AssistantIntent.ELIGIBILITY_ASSESSMENT,
             AssistantIntent.FOLLOW_UP_CLARIFICATION,
         ):
-            income_for_filter = merged_context.get("annual_family_income")
+            # C6-10: Do NOT hard-filter by income_ceiling during broad discovery because C3
+            # excludes schemes with `income_ceiling_inr IS NULL`; let C1 evaluate them instead.
             relevant_scholarships = await self._handlers.list_matching_schemes(
                 education_level=merged_context.get("education_level"),
-                income_ceiling=(
-                    float(income_for_filter)
-                    if isinstance(income_for_filter, (int, float))
-                    else None
-                ),
+                income_ceiling=None,
                 page_size=5,
             )
             for s in relevant_scholarships:
@@ -175,36 +267,47 @@ class ScholarshipAssistantService:
                 if dg is not None:
                     document_guidance.append(dg)
 
-        # 5. Compose grounded response (LLM optional explanation only)
-        history_payload = [
-            {"role": m.role, "content": m.content[:400]}
-            for m in prior_messages[-6:]
-        ]
+        # 5. Release read-phase DB transaction before waiting on external LLM (C6-07)
+        session = getattr(self._conversations, "_session", None)
+        if session is not None and self._llm.is_enabled and hasattr(session, "commit"):
+            await session.commit()
+
+        # 6. Compose grounded response (sanitize FULL history BEFORE truncating to 400 chars)
+        history_payload = redact_history_entries(
+            [{"role": m.role, "content": m.content} for m in prior_messages[-6:]],
+            max_chars=400,
+        )
+        sensitive_warning = analysis.contains_sensitive_warning or privacy.contains_sensitive_data
         composed = await compose_response(
             llm_provider=self._llm,
-            user_message=request.message,
+            user_message=privacy.safe_message,
             intent=analysis.intent,
             language=analysis.language,
             schemes=relevant_scholarships,
             evidence=evidence,
             eligibility_results=eligibility_results,
             document_guidance=document_guidance,
-            sensitive_warning=analysis.contains_sensitive_warning,
+            sensitive_warning=sensitive_warning,
             injection_suspected=analysis.prompt_injection_suspected,
             history=history_payload,
         )
+
+        # Re-acquire row lock before persisting turn if transaction was released above (C6-05/C6-07).
+        if session is not None and self._llm.is_enabled and hasattr(session, "commit"):
+            conversation = await self._conversations.get_or_create(
+                owner_session_hash=owner_session_hash,
+                conversation_key=conversation.conversation_key,
+                language=analysis.language,
+                for_update=True,
+            )
 
         clarification_required = any(
             res.eligibility_status is EligibilityStatus.INSUFFICIENT_INFORMATION
             for res in eligibility_results
         ) and bool(composed.follow_up_questions)
 
-        # 6. Persist minimized turn (redacted message stored only as non-sensitive notice if warned)
-        stored_user_content = (
-            "[redacted: message contained sensitive identifier warning]"
-            if analysis.contains_sensitive_warning
-            else request.message
-        )
+        # 6. Persist minimized turn (redacted message stored when sensitive data was detected)
+        stored_user_content = privacy.stored_message
         await self._conversations.append_turn(
             conversation=conversation,
             user_message=stored_user_content,
@@ -217,6 +320,8 @@ class ScholarshipAssistantService:
                 "retrieval_method": retrieval_method,
                 "translation_fallback": composed.translation_fallback,
                 "cited_urls": [c.source_url for c in composed.citations],
+                "sensitive_data_detected": privacy.contains_sensitive_data,
+                "redacted_categories": list(privacy.redacted_categories),
             },
         )
 
@@ -236,6 +341,9 @@ class ScholarshipAssistantService:
                     "input_tokens": composed.input_tokens,
                     "output_tokens": composed.output_tokens,
                     "rejected_citations_count": composed.rejected_citations_count,
+                    "sensitive_data_detected": privacy.contains_sensitive_data,
+                    "external_processing_skipped": False,
+                    "redacted_categories": list(privacy.redacted_categories),
                     "total_latency_ms": total_latency_ms,
                 }
             },
@@ -265,7 +373,9 @@ class ScholarshipAssistantService:
             disclaimer=ASSISTANT_DISCLAIMER,
         )
 
-    async def list_conversations(self, *, owner_session_hash: str) -> AssistantConversationListResponse:
+    async def list_conversations(
+        self, *, owner_session_hash: str
+    ) -> AssistantConversationListResponse:
         rows = await self._conversations.list_owned(owner_session_hash=owner_session_hash)
         items = [
             AssistantConversationSummarySchema(
@@ -314,9 +424,7 @@ class ScholarshipAssistantService:
             expires_at=conv.expires_at,
         )
 
-    async def delete_conversation(
-        self, *, owner_session_hash: str, conversation_id: str
-    ) -> None:
+    async def delete_conversation(self, *, owner_session_hash: str, conversation_id: str) -> None:
         await self._conversations.delete_owned(
             owner_session_hash=owner_session_hash,
             conversation_key=conversation_id,

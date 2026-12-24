@@ -22,7 +22,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DisclaimerBanner, EmptyState, LoadingSkeleton } from "@/components/ui/status-states";
 import { getPortalHealth, getScholarshipsHealth } from "@/lib/api/health";
+import { listScholarships } from "@/lib/api/scholarships";
 import { useLanguage } from "@/lib/i18n/language-provider";
+import { formatDate } from "@/lib/utils";
 
 function ServiceHealthPill({
   label,
@@ -72,6 +74,13 @@ export default function DashboardPage() {
     enabled: isAuthenticated,
   });
 
+  const catalogueQuery = useQuery({
+    queryKey: ["scholarships", "dashboard-deadlines"],
+    queryFn: () => listScholarships({ page: 1, page_size: 20, sort: "deadline_asc" }),
+    retry: false,
+    enabled: isAuthenticated,
+  });
+
   if (isLoading || !isAuthenticated || !user) {
     return (
       <PortalShell title={t.nav.dashboard}>
@@ -85,10 +94,13 @@ export default function DashboardPage() {
     );
   }
 
+  const publishedDeadlineSchemes = (catalogueQuery.data?.items ?? []).filter(
+    (s) => s.deadline_status === "published" && Boolean(s.application_deadline)
+  );
+
   return (
     <PortalShell title={t.nav.dashboard}>
       <div className="space-y-6">
-        {/* Welcome banner */}
         <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-xl font-bold tracking-tight text-navy-950">
@@ -96,7 +108,7 @@ export default function DashboardPage() {
             </h2>
             <p className="mt-1 text-sm text-slate-600">
               Your server-managed session is active (preferred language:{" "}
-              <span className="font-medium uppercase">{user.preferred_language}</span>). Explore scholarships or continue completing your minimal profile.
+              <span className="font-medium uppercase">{user.preferred_language}</span>). Explore verified scholarships, check deterministic eligibility, or review document checklists.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -129,7 +141,7 @@ export default function DashboardPage() {
                 Live Backend Connectivity
               </CardTitle>
               <CardDescription>
-                Real-time check against the two independently deployed Phase A FastAPI health endpoints.
+                Real-time check against the Citizen Portal and Scholarship Services FastAPI backends.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
@@ -139,18 +151,17 @@ export default function DashboardPage() {
                 isSuccess={portalHealth.isSuccess}
               />
               <ServiceHealthPill
-                label="Scholarship Services API (/api/v1/health/live)"
+                label="Scholarship Services API (via /api/scholarships/health/live)"
                 isPending={scholarshipsHealth.isPending}
                 isSuccess={scholarshipsHealth.isSuccess}
               />
               <p className="pt-1 text-xs text-slate-500">
-                Authentication and DB-backed opaque sessions are active (Phase B). Scholarship search, eligibility evaluation, and AI runtime endpoints connect in later phases.
+                Authentication, verified scholarship discovery, deterministic C1 eligibility evaluation, document guidance, and the grounded assistant proxy are active.
               </p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Saved, Deadlines, Checklist, Recently Viewed */}
         <div className="grid gap-6 md:grid-cols-2">
           <Card>
             <CardHeader>
@@ -159,19 +170,19 @@ export default function DashboardPage() {
                 Saved scholarships
               </CardTitle>
               <CardDescription>
-                Powered by snapshot records in Citizen Portal PostgreSQL once Phase B connects.
+                Powered by snapshot records in Citizen Portal PostgreSQL once saved-scholarships endpoints connect.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <EmptyState
                 title="No saved scholarships yet"
-                description="Saved scholarship bookmarking connects in the next Phase B slice."
+                description="Explore verified Gujarat state and central schemes in the live discovery catalogue."
                 action={
                   <Link
                     href="/scholarships"
                     className="inline-flex items-center gap-1.5 text-sm font-medium text-teal-700 hover:text-teal-800"
                   >
-                    Browse discovery preview
+                    Browse verified scholarships
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 }
@@ -186,14 +197,33 @@ export default function DashboardPage() {
                 Important deadlines
               </CardTitle>
               <CardDescription>
-                Only officially published, verified deadlines appear here.
+                Only officially published, verified deadlines from Scholarship Services appear here.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <EmptyState
-                title="No published deadlines loaded"
-                description="CivicBridge never fabricates countdowns or copies deadlines from previous academic cycles."
-              />
+              {publishedDeadlineSchemes.length > 0 ? (
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {publishedDeadlineSchemes.map((scheme) => (
+                    <li
+                      key={scheme.scheme_code}
+                      className="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <Link
+                        href={`/scholarships/${encodeURIComponent(scheme.scheme_code)}`}
+                        className="font-medium text-navy-900 hover:text-teal-700"
+                      >
+                        {scheme.name}
+                      </Link>
+                      <Badge variant="teal">{formatDate(scheme.application_deadline)}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState
+                  title="No published deadlines currently open"
+                  description="CivicBridge never fabricates countdowns or copies deadlines from previous academic cycles."
+                />
+              )}
             </CardContent>
           </Card>
 
@@ -206,8 +236,8 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <EmptyState
-                title="No active document checklists"
-                description="Open a scholarship or visit Documents to preview how mandatory and conditional document checklists work."
+                title="Review scheme-specific documents"
+                description="Inspect verified mandatory and conditional documents for any Gujarat or central scholarship."
                 action={
                   <Link
                     href="/documents"
@@ -225,13 +255,22 @@ export default function DashboardPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <History className="h-4 w-4 text-navy-800" aria-hidden="true" />
-                Recently viewed scholarships
+                Scholarship assistant
               </CardTitle>
             </CardHeader>
             <CardContent>
               <EmptyState
-                title="Nothing viewed yet"
-                description="Schemes you open during your session will appear here without storing sensitive profile data in localStorage."
+                title="Need help narrowing down schemes?"
+                description="Ask the grounded Scholarship Assistant for discovery, document checklists, and deterministic C1 assessments."
+                action={
+                  <Link
+                    href="/assistant"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-teal-700 hover:text-teal-800"
+                  >
+                    Open assistant
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                }
               />
             </CardContent>
           </Card>

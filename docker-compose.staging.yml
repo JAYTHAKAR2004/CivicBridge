@@ -1,0 +1,290 @@
+# CivicBridge — combined STAGING stack (Citizen Portal + Scholarship Services).
+#
+# Usage (see docs/staging-preparation.md):
+#   docker compose -f docker-compose.staging.yml --env-file <staging.env> config --quiet
+#   docker compose -f docker-compose.staging.yml --env-file <staging.env> build
+#   docker compose -f docker-compose.staging.yml --env-file <staging.env> up -d
+#
+# Design:
+# - Standalone file (NOT an overlay on docker-compose.yml): no development defaults, no host DB ports.
+# - Project name `civicbridge-staging` => networks/volumes are separate from the local dev stack.
+# - Only the ingress publishes host ports (80/443). Databases live on internal-only networks.
+# - Two independent databases; each backend can only reach its own database.
+# - Scholarship Services runs exactly ONE uvicorn worker (in-memory limiter is per-process).
+# - Gemini and embeddings are hard-wired to "none" (not overridable through the env file).
+# - Every ${VAR:?} below is REQUIRED and must be provided by the operator's env file.
+
+name: civicbridge-staging
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-portal-env: &portal-env
+  PORTAL_ENV: production
+  PORTAL_DATABASE_URL: postgresql+asyncpg://${PORTAL_DB_USER:?}:${PORTAL_DB_PASSWORD:?}@portal-postgres:5432/${PORTAL_DB_NAME:?}
+  PORTAL_SESSION_SECRET: ${PORTAL_SESSION_SECRET:?}
+  PORTAL_COOKIE_SECURE: "true"
+  PORTAL_ALLOWED_ORIGINS: https://${STAGING_FRONTEND_HOST:?}
+  PORTAL_LOG_LEVEL: INFO
+  PORTAL_PUBLISHER_FUNDED_ENABLED: "false"
+
+x-scholarships-env: &scholarships-env
+  SCHOLARSHIPS_ENV: production
+  SCHOLARSHIPS_PUBLIC_URL: https://${STAGING_SCHOLARSHIPS_API_HOST:?}
+  SCHOLARSHIPS_DATABASE_URL: postgresql+asyncpg://${SCHOLARSHIPS_DB_USER:?}:${SCHOLARSHIPS_DB_PASSWORD:?}@scholarships-postgres:5432/${SCHOLARSHIPS_DB_NAME:?}
+  SCHOLARSHIPS_SESSION_SECRET: ${SCHOLARSHIPS_SESSION_SECRET:?}
+  SCHOLARSHIPS_COOKIE_SECURE: "true"
+  SCHOLARSHIPS_ALLOWED_ORIGINS: https://${STAGING_FRONTEND_HOST:?}
+  SCHOLARSHIPS_MCP_ALLOWED_ORIGINS: https://${STAGING_FRONTEND_HOST:?}
+  SCHOLARSHIPS_LOG_LEVEL: INFO
+  SCHOLARSHIPS_ASSISTANT_SESSION_COOKIE_NAME: cb_assistant_session
+  # Behind the Next.js proxy every browser shares ONE peer IP at the backend, and the in-process
+  # limiter applies this same ceiling to that shared IP bucket (verified: 30 => 429 for all users after
+  # one client's burst). Per-client fairness is therefore enforced at the Nginx ingress (20/60/15 per min
+  # per real client IP); this backend value is the stack-wide ceiling (allowed maximum: 300).
+  SCHOLARSHIPS_ASSISTANT_RATE_LIMIT_PER_MINUTE: "300"
+  SCHOLARSHIPS_ASSISTANT_PURGE_INTERVAL_SECONDS: "3600"
+  # AI providers are permanently disabled for staging.
+  SCHOLARSHIPS_LLM_PROVIDER: "none"
+  SCHOLARSHIPS_GEMINI_API_KEY: ""
+  SCHOLARSHIPS_EMBEDDING_PROVIDER: "none"
+  SCHOLARSHIPS_EMBEDDING_API_KEY: ""
+
+services:
+  # ---------------------------------------------------------------------------
+  # Ingress (HTTPS, edge rate limiting)
+  # ---------------------------------------------------------------------------
+  ingress:
+    image: nginx:1.27-alpine
+    environment:
+      STAGING_FRONTEND_HOST: ${STAGING_FRONTEND_HOST:?}
+      STAGING_PORTAL_API_HOST: ${STAGING_PORTAL_API_HOST:?}
+      STAGING_SCHOLARSHIPS_API_HOST: ${STAGING_SCHOLARSHIPS_API_HOST:?}
+      NGINX_ENVSUBST_FILTER: ^STAGING_
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/staging/nginx/templates:/etc/nginx/templates:ro
+      - ${STAGING_TLS_CERT_DIR:?}:/etc/nginx/certs:ro
+    depends_on:
+      citizen-portal-frontend:
+        condition: service_healthy
+      citizen-portal-backend:
+        condition: service_healthy
+      scholarship-services-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - edge_net
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
+  # ---------------------------------------------------------------------------
+  # Citizen Portal
+  # ---------------------------------------------------------------------------
+  citizen-portal-frontend:
+    build:
+      context: ./apps/citizen-portal/frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_PORTAL_API_BASE: https://${STAGING_PORTAL_API_HOST:?}
+        NEXT_PUBLIC_SCHOLARSHIPS_API_BASE: https://${STAGING_SCHOLARSHIPS_API_HOST:?}
+    image: civicbridge-citizen-portal-frontend:${CIVICBRIDGE_RELEASE_TAG:?}
+    environment:
+      NODE_ENV: production
+      # SERVER-ONLY: resolved on the Docker network; never exposed through NEXT_PUBLIC_*.
+      SCHOLARSHIPS_INTERNAL_API_BASE: http://scholarship-services-backend:8001
+      SCHOLARSHIPS_ASSISTANT_SESSION_COOKIE_NAME: cb_assistant_session
+      SCHOLARSHIPS_PROXY_TIMEOUT_MS: "25000"
+    depends_on:
+      scholarship-services-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - edge_net
+    restart: unless-stopped
+    logging: *default-logging
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+  citizen-portal-backend:
+    build:
+      context: .
+      dockerfile: apps/citizen-portal/backend/Dockerfile
+    image: civicbridge-citizen-portal-backend:${CIVICBRIDGE_RELEASE_TAG:?}
+    environment: *portal-env
+    depends_on:
+      portal-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - edge_net
+      - portal_db_net
+    restart: unless-stopped
+    logging: *default-logging
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+  portal-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${PORTAL_DB_USER:?}
+      POSTGRES_PASSWORD: ${PORTAL_DB_PASSWORD:?}
+      POSTGRES_DB: ${PORTAL_DB_NAME:?}
+    volumes:
+      - portal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - portal_db_net
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+  # ---------------------------------------------------------------------------
+  # Scholarship Services
+  # ---------------------------------------------------------------------------
+  scholarship-services-backend:
+    build:
+      context: .
+      dockerfile: apps/scholarship-services/backend/Dockerfile
+    image: civicbridge-scholarship-services-backend:${CIVICBRIDGE_RELEASE_TAG:?}
+    # Exactly one worker: the assistant rate limiter is per-process.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
+    environment: *scholarships-env
+    depends_on:
+      scholarships-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - edge_net
+      - scholarships_db_net
+    restart: unless-stopped
+    logging: *default-logging
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+
+  scholarships-postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${SCHOLARSHIPS_DB_USER:?}
+      POSTGRES_PASSWORD: ${SCHOLARSHIPS_DB_PASSWORD:?}
+      POSTGRES_DB: ${SCHOLARSHIPS_DB_NAME:?}
+    volumes:
+      - scholarships_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - scholarships_db_net
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1G
+
+  # ---------------------------------------------------------------------------
+  # One-off forward-only migration jobs (never started by `up`):
+  #   docker compose ... --profile migrate run --rm portal-migrate
+  #   docker compose ... --profile migrate run --rm scholarships-migrate
+  # Images must already be built (`docker compose ... build`).
+  # ---------------------------------------------------------------------------
+  portal-migrate:
+    profiles: ["migrate"]
+    image: civicbridge-citizen-portal-backend:${CIVICBRIDGE_RELEASE_TAG:?}
+    command: ["alembic", "upgrade", "head"]
+    environment: *portal-env
+    depends_on:
+      portal-postgres:
+        condition: service_healthy
+    networks:
+      - portal_db_net
+    restart: "no"
+
+  scholarships-migrate:
+    profiles: ["migrate"]
+    image: civicbridge-scholarship-services-backend:${CIVICBRIDGE_RELEASE_TAG:?}
+    command: ["alembic", "upgrade", "head"]
+    environment: *scholarships-env
+    depends_on:
+      scholarships-postgres:
+        condition: service_healthy
+    networks:
+      - scholarships_db_net
+    restart: "no"
+
+networks:
+  # Ingress <-> frontend/backends, and frontend -> Scholarship Services (server-side proxy).
+  edge_net:
+    driver: bridge
+  # Database networks are internal-only: no external routing, no host exposure.
+  portal_db_net:
+    driver: bridge
+    internal: true
+  scholarships_db_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  portal_pgdata:
+  scholarships_pgdata:

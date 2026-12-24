@@ -1,0 +1,12 @@
+# Build context is apps/citizen-portal/frontend. Keep secrets and local state out of the image.
+node_modules
+.next
+out
+coverage
+*.log
+*.tsbuildinfo
+.env
+.env.*
+Dockerfile
+.dockerignore
+.git
