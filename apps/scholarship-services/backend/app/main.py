@@ -85,10 +85,14 @@ def create_app() -> FastAPI:
         env=settings.scholarships_env,
     )
 
+    docs_enabled = not settings.is_production
     app = FastAPI(
         title="CivicBridge Scholarship Services API",
         version="0.1.0",
         description=("Foundation backend service for CivicBridge Scholarship Services (Phase A)."),
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
     )
 

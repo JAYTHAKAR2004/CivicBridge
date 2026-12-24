@@ -28,7 +28,7 @@ export function DocumentChecklist({
               onClick={() => onToggle?.(doc.document_code)}
               aria-pressed={checked}
               aria-label={`Mark ${doc.document_name} as ${checked ? "incomplete" : "ready"}`}
-              className="mt-0.5 shrink-0 text-slate-500 hover:text-teal-700"
+              className="-m-1.5 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-teal-700"
             >
               {checked ? (
                 <CheckSquare className="h-5 w-5 text-teal-700" />

@@ -230,7 +230,7 @@ export default function AssistantPage() {
                   type="button"
                   onClick={() => handleSend(prompt)}
                   disabled={sending || deleting}
-                  className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-left text-xs text-slate-700 transition-colors hover:border-teal-600 hover:bg-teal-50 hover:text-teal-900 disabled:opacity-50"
+                  className="inline-flex min-h-9 items-center rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-left text-xs text-slate-700 transition-colors hover:border-teal-600 hover:bg-teal-50 hover:text-teal-900 disabled:opacity-50"
                 >
                   {prompt}
                 </button>

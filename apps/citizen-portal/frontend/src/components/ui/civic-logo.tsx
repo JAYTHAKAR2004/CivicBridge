@@ -14,6 +14,7 @@ export function CivicBridgeLogo({
   return (
     <Link
       href={href}
+      aria-label={compact ? "CivicBridge home" : undefined}
       className={cn("inline-flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-teal-600 rounded-md", className)}
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white shadow-xs">

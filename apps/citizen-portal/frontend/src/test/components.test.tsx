@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { EligibilityBadge } from "@/components/shared/eligibility-badge";
 import { ProgressIndicator } from "@/components/shared/progress-indicator";
+import { CivicBridgeLogo } from "@/components/ui/civic-logo";
 import { DisclaimerBanner } from "@/components/ui/status-states";
 import { ApiClientError } from "@/lib/api/client";
 import { evaluateEligibility } from "@/lib/api/eligibility";
@@ -88,5 +89,10 @@ describe("core UI components and API boundaries", () => {
         lang: "en",
       })
     ).rejects.toBeInstanceOf(ApiClientError);
+  });
+
+  it("provides an accessible name on compact CivicBridgeLogo", () => {
+    render(<CivicBridgeLogo compact />);
+    expect(screen.getByRole("link", { name: "CivicBridge home" })).toBeInTheDocument();
   });
 });

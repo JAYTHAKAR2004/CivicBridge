@@ -223,3 +223,21 @@ def test_create_app_passes_explicit_portal_logging_settings() -> None:
         level="WARNING",
         env="production",
     )
+
+
+def test_api_docs_disabled_in_production_and_enabled_in_development() -> None:
+    prod_settings = Settings(
+        portal_env="production",
+        portal_session_secret=_STRONG_PROD_SECRET,
+        portal_cookie_secure=True,
+    )
+    with patch("app.main.get_settings", return_value=prod_settings):
+        prod_client = TestClient(create_app())
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert prod_client.get(path).status_code == 404
+
+    dev_settings = Settings(portal_env="development")
+    with patch("app.main.get_settings", return_value=dev_settings):
+        dev_client = TestClient(create_app())
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert dev_client.get(path).status_code == 200

@@ -588,4 +588,51 @@ describe("Citizen Portal live Scholarship Services data integration", () => {
     });
     expect(docUrls.some((u) => u.includes("is_mandatory=true"))).toBe(true);
   });
+
+  it("renders pagination controls when >10 schemes span multiple pages and navigates to page 2", async () => {
+    const requestedPages: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(JSON.stringify({}), { status: 401 });
+        }
+        requestedPages.push(url);
+        const isPage2 = url.includes("page=2");
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                ...SAMPLE_BACKEND_MYSY_SUMMARY,
+                scheme_code: isPage2 ? "SCH-PAGE-2" : "GJ-MYSY-UG",
+                scholarship_id: isPage2 ? "SCH-PAGE-2" : "GJ-MYSY-UG",
+                name: isPage2 ? "Page Two Scholarship" : "Mukhyamantri Yuva Swavalamban Yojana (MYSY)",
+              },
+            ],
+            pagination: {
+              page: isPage2 ? 2 : 1,
+              page_size: 10,
+              total_items: 12,
+              total_pages: 2,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      })
+    );
+
+    renderPage(<ScholarshipsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Page 1 of 2 \(12 total\)/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Page Two Scholarship")).toBeInTheDocument();
+      expect(screen.getByText(/Page 2 of 2 \(12 total\)/i)).toBeInTheDocument();
+    });
+    expect(requestedPages.some((u) => u.includes("page=2"))).toBe(true);
+  });
 });

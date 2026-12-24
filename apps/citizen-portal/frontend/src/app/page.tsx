@@ -108,26 +108,29 @@ export default function LandingPage() {
     <div className="flex min-h-screen flex-col bg-white">
       {/* Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <CivicBridgeLogo />
-          <nav aria-label="Landing navigation" className="hidden items-center gap-6 text-sm font-medium text-slate-700 md:flex">
-            <a href="#categories" className="hover:text-navy-900">Categories</a>
-            <a href="#how-it-works" className="hover:text-navy-900">{t.common.howItWorks}</a>
-            <a href="#trust" className="hover:text-navy-900">Privacy</a>
-            <a href="#faq" className="hover:text-navy-900">FAQ</a>
-            <Link href="/dashboard" className="hover:text-navy-900">{t.nav.dashboard}</Link>
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <CivicBridgeLogo className="shrink-0" />
+          <nav
+            aria-label="Landing navigation"
+            className="hidden items-center gap-6 text-sm font-medium text-slate-700 lg:flex"
+          >
+            <a href="#categories" className="whitespace-nowrap hover:text-navy-900">Categories</a>
+            <a href="#how-it-works" className="whitespace-nowrap hover:text-navy-900">{t.common.howItWorks}</a>
+            <a href="#trust" className="whitespace-nowrap hover:text-navy-900">Privacy</a>
+            <a href="#faq" className="whitespace-nowrap hover:text-navy-900">FAQ</a>
+            <Link href="/dashboard" className="whitespace-nowrap hover:text-navy-900">{t.nav.dashboard}</Link>
           </nav>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <LanguageSwitcher compact />
             <Link
               href="/login"
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 sm:text-sm"
+              className="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 sm:text-sm"
             >
               {t.common.signIn}
             </Link>
             <Link
               href="/register"
-              className="hidden rounded-lg bg-navy-900 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-navy-800 sm:inline-flex"
+              className="hidden min-h-9 items-center whitespace-nowrap rounded-lg bg-navy-900 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-navy-800 sm:inline-flex"
             >
               {t.common.createAccount}
             </Link>
