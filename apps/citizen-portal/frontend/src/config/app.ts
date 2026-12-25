@@ -51,7 +51,7 @@ export const appConfig = {
     process.env.NEXT_PUBLIC_PORTAL_API_BASE,
     "http://127.0.0.1:8000",
     "NEXT_PUBLIC_PORTAL_API_BASE",
-    true
+    false
   ),
   scholarshipsApiBase: resolvePublicBase(
     process.env.NEXT_PUBLIC_SCHOLARSHIPS_API_BASE,
@@ -65,7 +65,9 @@ export const appConfig = {
     "NEXT_PUBLIC_SCHOLARSHIP_NETWORK_URL",
     false
   ),
-  requestTimeoutMs: 15_000,
+  // 50s browser timeout exceeds the 45s server-side proxy timeout (for Render Free cold starts)
+  // while remaining inside Vercel's 60s function limit; warm requests still return immediately.
+  requestTimeoutMs: 50_000,
   maxSearchTopK: 20,
   defaultSearchTopK: 10,
   maxPageSize: 50,

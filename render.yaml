@@ -1,0 +1,82 @@
+# CivicBridge — Render Blueprint (Free Tier, Two Independent FastAPI Docker Services)
+#
+# Architecture notes:
+# - Both backends build from repository root (`.`) so `COPY shared /app/shared` succeeds.
+# - Databases are hosted separately on Neon PostgreSQL 16 (two isolated databases;
+#   civicbridge_scholarships_db requires pgvector).
+# - External LLM and embedding providers remain disabled (`none`) for deterministic fallback.
+# - Scholarship Services runs strictly 1 Uvicorn worker (in-memory rate limiter is per-process).
+# - All secrets and environment-specific URLs use `sync: false` and must be supplied in Render.
+
+services:
+  - type: web
+    name: civicbridge-citizen-portal-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/citizen-portal/backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    autoDeploy: true
+    envVars:
+      - key: PORTAL_ENV
+        value: production
+      - key: PORTAL_DATABASE_URL
+        sync: false
+      - key: PORTAL_SESSION_SECRET
+        sync: false
+      - key: PORTAL_COOKIE_SECURE
+        value: "true"
+      - key: PORTAL_COOKIE_SAMESITE
+        value: lax
+      - key: PORTAL_SESSION_COOKIE_NAME
+        value: cb_portal_session
+      - key: PORTAL_ALLOWED_ORIGINS
+        sync: false
+      - key: PORTAL_AUTH_RATE_LIMIT_MAX
+        value: "60"
+      - key: PORTAL_AUTH_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: PORTAL_LOG_LEVEL
+        value: INFO
+      - key: PORTAL_PUBLISHER_FUNDED_ENABLED
+        value: "false"
+
+  - type: web
+    name: civicbridge-scholarship-services-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/scholarship-services/backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    autoDeploy: true
+    envVars:
+      - key: SCHOLARSHIPS_ENV
+        value: production
+      - key: SCHOLARSHIPS_PUBLIC_URL
+        sync: false
+      - key: SCHOLARSHIPS_DATABASE_URL
+        sync: false
+      - key: SCHOLARSHIPS_SESSION_SECRET
+        sync: false
+      - key: SCHOLARSHIPS_COOKIE_SECURE
+        value: "true"
+      - key: SCHOLARSHIPS_ALLOWED_ORIGINS
+        sync: false
+      - key: SCHOLARSHIPS_MCP_ALLOWED_ORIGINS
+        sync: false
+      - key: SCHOLARSHIPS_LOG_LEVEL
+        value: INFO
+      - key: SCHOLARSHIPS_ASSISTANT_SESSION_COOKIE_NAME
+        value: cb_assistant_session
+      - key: SCHOLARSHIPS_ASSISTANT_RATE_LIMIT_PER_MINUTE
+        value: "300"
+      - key: SCHOLARSHIPS_ASSISTANT_PURGE_INTERVAL_SECONDS
+        value: "3600"
+      - key: SCHOLARSHIPS_LLM_PROVIDER
+        value: none
+      - key: SCHOLARSHIPS_GEMINI_API_KEY
+        value: ""
+      - key: SCHOLARSHIPS_EMBEDDING_PROVIDER
+        value: none
+      - key: SCHOLARSHIPS_EMBEDDING_API_KEY
+        value: ""

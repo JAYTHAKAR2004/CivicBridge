@@ -21,7 +21,7 @@ export const ASSISTANT_INTEGRATION_STATUS: IntegrationStatus = "connected";
 export const GEMINI_BROWSER_STATUS = "UNVERIFIED" as const;
 
 const ASSISTANT_PROXY_BASE = "/api/assistant";
-const ASSISTANT_TIMEOUT_MS = 25_000;
+const ASSISTANT_TIMEOUT_MS = 50_000;
 
 export interface SendAssistantResult {
   data: AssistantChatResponse;

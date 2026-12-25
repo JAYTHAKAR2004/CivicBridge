@@ -25,14 +25,17 @@ describe("production runtime configuration", () => {
     vi.unstubAllGlobals();
   });
 
-  it("requires NEXT_PUBLIC_PORTAL_API_BASE for production builds and never falls back to localhost", async () => {
+  it("keeps NEXT_PUBLIC_PORTAL_API_BASE optional in production builds and never falls back to localhost", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_PORTAL_API_BASE", "");
+    vi.stubEnv("NEXT_PUBLIC_SCHOLARSHIPS_API_BASE", "");
     vi.resetModules();
-    await expect(import("@/config/app")).rejects.toThrow(/NEXT_PUBLIC_PORTAL_API_BASE/);
+    const { appConfig: prodUnsetConfig } = await import("@/config/app");
+    expect(prodUnsetConfig.portalApiBase).toBe("");
+    expect(prodUnsetConfig.scholarshipsApiBase).toBe("");
+    expect(JSON.stringify(prodUnsetConfig)).not.toMatch(/127\.0\.0\.1|localhost/);
 
     vi.stubEnv("NEXT_PUBLIC_PORTAL_API_BASE", "https://api-portal.example.test/");
-    vi.stubEnv("NEXT_PUBLIC_SCHOLARSHIPS_API_BASE", "");
     vi.resetModules();
     const { appConfig } = await import("@/config/app");
     expect(appConfig.portalApiBase).toBe("https://api-portal.example.test");

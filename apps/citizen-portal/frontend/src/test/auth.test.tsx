@@ -52,10 +52,10 @@ describe("frontend authentication integration", () => {
     window.sessionStorage.clear();
   });
 
-  it("validates weak password and submits registration to POST /api/v1/auth/register", async () => {
+  it("validates weak password and submits registration to POST /api/portal/auth/register", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/auth/me")) {
+      if (url.endsWith("/api/portal/auth/me")) {
         return new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Auth required", request_id: "r1", retryable: false } }), {
           status: 401,
           headers: { "Content-Type": "application/json" },
@@ -83,7 +83,7 @@ describe("frontend authentication integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/login?registered=1"));
-    const registerCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/v1/auth/register"));
+    const registerCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/portal/auth/register"));
     expect(registerCall).toBeTruthy();
     expect(registerCall?.[1]?.credentials).toBe("include");
     expect(window.localStorage.length).toBe(0);
@@ -94,7 +94,7 @@ describe("frontend authentication integration", () => {
     let attempt = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/auth/me")) {
+      if (url.endsWith("/api/portal/auth/me")) {
         return new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Auth required", request_id: "r1", retryable: false } }), {
           status: 401,
           headers: { "Content-Type": "application/json" },
@@ -135,13 +135,13 @@ describe("frontend authentication integration", () => {
   it("restores session via /me and fetches CSRF token before logout", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/auth/me")) {
+      if (url.endsWith("/api/portal/auth/me")) {
         return new Response(
           JSON.stringify({ id: "u1", email: "restored@example.edu", preferred_language: "en" }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
-      if (url.endsWith("/api/v1/auth/csrf")) {
+      if (url.endsWith("/api/portal/auth/csrf")) {
         return new Response(JSON.stringify({ csrf_token: "fresh-csrf-token" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -157,7 +157,7 @@ describe("frontend authentication integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "do-logout" }));
 
     await waitFor(() => expect(screen.getByTestId("auth-state")).toHaveTextContent("guest"));
-    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/v1/auth/logout"));
+    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/portal/auth/logout"));
     expect(logoutCall).toBeTruthy();
     expect(logoutCall?.[1]?.credentials).toBe("include");
     const headers = new Headers(logoutCall?.[1]?.headers);
@@ -201,7 +201,7 @@ describe("frontend authentication integration", () => {
   it("renders safe profile info on /dashboard when authenticated", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/auth/me")) {
+      if (url.endsWith("/api/portal/auth/me")) {
         return new Response(
           JSON.stringify({ id: "u1", email: "dash@example.edu", preferred_language: "gu" }),
           { status: 200, headers: { "Content-Type": "application/json" } }
@@ -239,7 +239,7 @@ describe("frontend authentication integration", () => {
   it("clears frontend auth state even if CSRF fetch fails during logout", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/auth/me")) {
+      if (url.endsWith("/api/portal/auth/me")) {
         return new Response(
           JSON.stringify({ id: "u1", email: "stale@example.edu", preferred_language: "en" }),
           { status: 200, headers: { "Content-Type": "application/json" } }
