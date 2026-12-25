@@ -13,6 +13,7 @@ services:
     name: civicbridge-citizen-portal-backend
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./apps/citizen-portal/backend/Dockerfile
     dockerContext: .
     healthCheckPath: /ready
@@ -45,6 +46,7 @@ services:
     name: civicbridge-scholarship-services-backend
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./apps/scholarship-services/backend/Dockerfile
     dockerContext: .
     healthCheckPath: /ready
