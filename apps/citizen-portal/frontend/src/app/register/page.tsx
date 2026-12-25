@@ -54,15 +54,15 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface-canvas">
-      <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+    <div className="civic-jaali-bg flex min-h-screen flex-col">
+      <header className="flex h-16 items-center justify-between border-b border-border-subtle bg-ivory/95 px-4 sm:px-6">
         <CivicBridgeLogo />
         <LanguageSwitcher />
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-4">
-          <Card>
+          <Card className="border-t-4 border-t-navy-900">
             <CardHeader>
               <CardTitle className="text-xl">{t.common.createAccount}</CardTitle>
               <CardDescription>

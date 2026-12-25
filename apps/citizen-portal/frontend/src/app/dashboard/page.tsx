@@ -36,8 +36,8 @@ function ServiceHealthPill({
   isSuccess: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-      <span className="font-medium text-slate-700">{label}</span>
+    <div className="flex items-center justify-between rounded-md border border-border-subtle bg-ivory/70 px-3.5 py-2.5 text-xs">
+      <span className="font-medium text-ink-primary">{label}</span>
       {isPending ? (
         <Badge variant="neutral">Checking</Badge>
       ) : isSuccess ? (
@@ -101,27 +101,28 @@ export default function DashboardPage() {
   return (
     <PortalShell title={t.nav.dashboard}>
       <div className="space-y-6">
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+        <section className="flex flex-col justify-between gap-4 rounded-lg border border-border-subtle border-t-4 border-t-navy-900 bg-white p-6 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-navy-950">
+            <p className="civic-eyebrow mb-1">STUDENT PORTAL</p>
+            <h2 className="text-xl font-bold tracking-tight text-navy-900">
               Welcome back, {user.email}
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-ink-secondary">
               Your server-managed session is active (preferred language:{" "}
-              <span className="font-medium uppercase">{user.preferred_language}</span>). Explore verified scholarships, check deterministic eligibility, or review document checklists.
+              <span className="font-semibold uppercase text-navy-900">{user.preferred_language}</span>). Explore verified scholarships, check deterministic eligibility, or review document checklists.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
               href="/scholarships"
-              className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-medium text-white hover:bg-navy-800"
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               {t.common.exploreScholarships}
             </Link>
             <Link
               href="/assistant"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-2 rounded-md border border-border-strong bg-white px-4 text-sm font-semibold text-navy-900 transition-colors hover:bg-ivory"
             >
               <MessageSquare className="h-4 w-4" aria-hidden="true" />
               {t.nav.assistant}
@@ -146,7 +147,7 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent className="space-y-2.5">
               <ServiceHealthPill
-                label="Citizen Portal API (/api/v1/health/live)"
+                label="Citizen Portal API (via /api/portal/health/live)"
                 isPending={portalHealth.isPending}
                 isSuccess={portalHealth.isSuccess}
               />

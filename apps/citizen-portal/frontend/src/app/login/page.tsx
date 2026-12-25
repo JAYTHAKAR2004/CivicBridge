@@ -50,8 +50,9 @@ function LoginFormContent() {
   };
 
   return (
-    <Card>
+    <Card className="border-t-4 border-t-navy-900">
       <CardHeader>
+        <p className="civic-eyebrow">STUDENT ACCESS</p>
         <CardTitle className="text-xl">{t.common.signIn}</CardTitle>
         <CardDescription>
           Access your account session via a secure HTTP-only cookie. Exploring scholarships also works without signing in.

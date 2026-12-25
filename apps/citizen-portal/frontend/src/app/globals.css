@@ -1,28 +1,51 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-navy-950: #071527;
-  --color-navy-900: #0b1f3a;
-  --color-navy-800: #102a43;
-  --color-navy-700: #1d3e5e;
-  --color-navy-600: #2f5678;
+  /* Civic Editorial Palette */
+  --color-ivory: #f7f5ef;
+  --color-sand: #e9e3d6;
+  --color-sand-light: #f2eee5;
+  --color-sand-border: #dfd7c7;
+  --color-sand-strong: #c8beaa;
 
-  --color-teal-700: #0f766e;
-  --color-teal-600: #0d9488;
-  --color-teal-500: #14b8a6;
-  --color-teal-100: #ccfbf1;
-  --color-teal-50: #f0fdfa;
+  /* Deep Indigo (mapped to navy-* for seamless component consistency) */
+  --color-navy-950: #101e36;
+  --color-navy-900: #182b49;
+  --color-navy-800: #20375c;
+  --color-navy-700: #2b4774;
+  --color-navy-600: #3b5c8e;
+  --color-navy-200: #c5d0e1;
+  --color-navy-100: #e5eaf2;
 
-  --color-surface-canvas: #f7f9fc;
+  /* Forest Green (mapped to teal-* for positive opportunity accents) */
+  --color-teal-800: #1e463a;
+  --color-teal-700: #285b4b;
+  --color-teal-600: #326f5c;
+  --color-teal-500: #3d846e;
+  --color-teal-200: #c2dad1;
+  --color-teal-100: #ddece6;
+  --color-teal-50: #eef5f2;
+
+  /* Muted Terracotta (selective editorial emphasis) */
+  --color-terracotta-700: #a8553b;
+  --color-terracotta-600: #c66b4e;
+  --color-terracotta-500: #d47e62;
+  --color-terracotta-200: #efd0c5;
+  --color-terracotta-50: #fbf3f0;
+
+  /* Surfaces & Ink */
+  --color-surface-canvas: #f7f5ef;
   --color-surface-card: #ffffff;
-  --color-surface-muted: #f1f5f9;
-  --color-border-subtle: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+  --color-surface-muted: #efeae0;
+  --color-border-subtle: #e3dccd;
+  --color-border-strong: #ccc2af;
 
-  --color-ink-primary: #0f172a;
-  --color-ink-secondary: #334155;
-  --color-ink-muted: #64748b;
+  --color-ink-primary: #292b2b;
+  --color-ink-secondary: #4a4d4d;
+  --color-ink-muted: #6c7070;
 
+  /* Typography */
+  --font-display: var(--font-heading), var(--font-noto-gu), var(--font-noto-hi), system-ui, sans-serif;
   --font-sans: var(--font-inter), var(--font-noto-gu), var(--font-noto-hi), system-ui, sans-serif;
 }
 
@@ -39,10 +62,48 @@
     -moz-osx-font-smoothing: grayscale;
     background-color: var(--color-surface-canvas);
     color: var(--color-ink-primary);
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-teal-600);
+    outline: 2px solid var(--color-teal-700);
     outline-offset: 2px;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Subtle Indian architectural geometric lattice background (jaali-inspired, restrained) */
+.civic-jaali-bg {
+  background-color: var(--color-ivory);
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(24, 43, 73, 0.055) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+.civic-eyebrow {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-terracotta-700);
 }

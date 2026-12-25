@@ -36,7 +36,7 @@ export function AppHeader({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border-subtle bg-white/95 px-4 backdrop-blur-xs sm:px-6">
       <div className="flex items-center gap-3">
         <Button
           variant="ghost"
@@ -51,7 +51,9 @@ export function AppHeader({
           <CivicBridgeLogo compact />
         </div>
         {title ? (
-          <h1 className="hidden text-base font-semibold text-slate-900 sm:block">{title}</h1>
+          <h1 className="hidden text-base font-bold tracking-tight text-navy-900 sm:block">
+            {title}
+          </h1>
         ) : null}
       </div>
 
@@ -59,7 +61,7 @@ export function AppHeader({
         <LanguageSwitcher />
         {isAuthenticated && user ? (
           <div className="flex items-center gap-2">
-            <span className="hidden max-w-[180px] truncate text-xs font-medium text-slate-700 md:inline">
+            <span className="hidden max-w-[180px] truncate text-xs font-medium text-ink-secondary md:inline">
               {user.email}
             </span>
             <Button
@@ -75,7 +77,7 @@ export function AppHeader({
         ) : (
           <Link
             href="/login"
-            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            className="inline-flex h-9 items-center rounded-md border border-border-strong bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-ivory"
           >
             {t.common.signIn}
           </Link>
