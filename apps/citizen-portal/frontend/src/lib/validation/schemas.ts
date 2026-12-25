@@ -107,10 +107,17 @@ export const studentProfileSchema = z
 export const eligibilityAnswersSchema = z
   .object({
     study_state: z.string().trim().min(1, "Please specify the state where you study."),
+    domicile_state: z.string().trim().max(80).optional().or(z.literal("")),
     education_level: z.enum(["ug", "pg"], {
       errorMap: () => ({ message: "Select UG or PG." }),
     }),
-    course_name: z.string().trim().min(1, "Please enter your current course."),
+    course_name: z.string().trim().max(120).optional().or(z.literal("")),
+    current_year_of_study: z
+      .number()
+      .int("Year must be a whole number between 1 and 6.")
+      .min(1, "Year must be between 1 and 6.")
+      .max(6, "Year must be between 1 and 6.")
+      .optional(),
     institution_type: z
       .enum(["government", "grant_in_aid", "self_financed", "private", "central", "unknown"])
       .optional()
@@ -121,6 +128,7 @@ export const eligibilityAnswersSchema = z
     reservation_category: z.string().trim().max(60).optional().or(z.literal("")),
     gender: z.string().trim().max(40).optional().or(z.literal("")),
     has_disability: z.boolean().optional(),
+    is_minority: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     if (

@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 
 import { PortalShell } from "@/components/layout/portal-shell";
 import { ScholarshipCard } from "@/components/shared/scholarship-card";
@@ -9,15 +10,28 @@ import {
   ScholarshipFilters,
   type ScholarshipFilterState,
 } from "@/components/shared/scholarship-filters";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DisclaimerBanner,
   EmptyState,
-  PreviewModeBanner,
-  ServiceNotConnectedNotice,
+  ErrorState,
+  LoadingSkeleton,
 } from "@/components/ui/status-states";
-import { SAMPLE_PREVIEW_SCHEMES } from "@/lib/demo/sample-preview";
+import { listScholarships } from "@/lib/api/scholarships";
 import { useLanguage } from "@/lib/i18n/language-provider";
+import type { ScholarshipCategory } from "@/types";
+
+const PAGE_SIZE = 10;
+
+const VALID_CATEGORIES = new Set<ScholarshipCategory>([
+  "merit",
+  "means",
+  "category_specific",
+  "disability",
+  "gender_specific",
+  "special",
+]);
 
 const INITIAL_FILTERS: ScholarshipFilterState = {
   query: "",
@@ -25,139 +39,164 @@ const INITIAL_FILTERS: ScholarshipFilterState = {
   education_level: "",
   category: "",
   income_band: "",
-  sort: "relevance",
+  sort: "name_asc",
 };
 
 export default function ScholarshipsPage() {
   const { t } = useLanguage();
   const [filters, setFilters] = useState<ScholarshipFilterState>(INITIAL_FILTERS);
-  const [showPreview, setShowPreview] = useState(false);
-  const [savedCodes, setSavedCodes] = useState<Set<string>>(() => new Set());
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
-  const filteredPreview = useMemo(() => {
-    if (!showPreview) return [];
-    const q = filters.query.trim().toLowerCase();
-    const list = SAMPLE_PREVIEW_SCHEMES.filter((scheme) => {
-      if (filters.coverage && scheme.coverage !== filters.coverage) return false;
-      if (
-        filters.education_level &&
-        !(scheme.education_levels || []).includes(filters.education_level)
-      ) {
-        return false;
-      }
-      if (filters.category && !scheme.categories.includes(filters.category)) return false;
-      if (
-        q &&
-        !`${scheme.name} ${scheme.provider} ${scheme.summary || ""}`
-          .toLowerCase()
-          .includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (filters.sort === "verified") {
-      return [...list].sort((a, b) =>
-        b.last_verified_at.localeCompare(a.last_verified_at)
-      );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const cat = params.get("category") as ScholarshipCategory | null;
+    if (cat && VALID_CATEGORIES.has(cat)) {
+      setFilters((prev) => ({ ...prev, category: cat }));
     }
-    return list;
-  }, [filters, showPreview]);
+  }, []);
 
-  const handleToggleSave = (schemeCode: string) => {
-    setSavedCodes((prev) => {
-      const next = new Set(prev);
-      if (next.has(schemeCode)) {
-        next.delete(schemeCode);
-        setSaveNotice("Removed from local session preview (not persisted to backend yet).");
-      } else {
-        next.add(schemeCode);
-        setSaveNotice("Added to local session preview — backend persistence connects in Phase B.");
-      }
-      return next;
-    });
+  const handleFiltersChange = (next: ScholarshipFilterState) => {
+    setFilters(next);
+    setPage(1);
   };
+
+  const handleReset = () => {
+    setFilters(INITIAL_FILTERS);
+    setPage(1);
+  };
+
+  const scholarshipsQuery = useQuery({
+    queryKey: [
+      "scholarships",
+      "list",
+      filters.query.trim(),
+      filters.coverage,
+      filters.education_level,
+      filters.category,
+      filters.income_band,
+      filters.sort,
+      page,
+    ],
+    queryFn: () =>
+      listScholarships({
+        query: filters.query,
+        coverage: filters.coverage,
+        education_level: filters.education_level,
+        category: filters.category,
+        income_band: filters.income_band,
+        sort: filters.sort,
+        page,
+        page_size: PAGE_SIZE,
+      }),
+  });
+
+  const items = scholarshipsQuery.data?.items ?? [];
+  const pagination = scholarshipsQuery.data?.pagination;
 
   return (
     <PortalShell title={t.nav.scholarships}>
       <div className="space-y-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-navy-950">
-              Scholarship discovery
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-2xl font-bold tracking-tight text-navy-950">
+                Scholarship discovery
+              </h2>
+              <Badge variant="teal">Verified official catalogue</Badge>
+            </div>
             <p className="mt-1 text-sm text-slate-600">
-              Search Gujarat state and selected central government schemes for UG and PG students.
+              Search verified Gujarat state and central government schemes for UG and PG students. Draft or unverified records are excluded.
             </p>
           </div>
-          <Button
-            variant={showPreview ? "primary" : "outline"}
-            size="sm"
-            onClick={() => setShowPreview((prev) => !prev)}
-          >
-            {showPreview ? "Hide schema preview" : "Load UI schema preview"}
-          </Button>
+          {pagination ? (
+            <p className="text-xs font-medium text-slate-600" aria-live="polite">
+              Showing {items.length} of {pagination.total_items} verified{" "}
+              {pagination.total_items === 1 ? "scholarship" : "scholarships"}
+            </p>
+          ) : null}
         </div>
-
-        <ServiceNotConnectedNotice
-          endpoint="GET /api/v1/scholarships & POST /api/v1/scholarships/search"
-          phase="Phases C–D"
-          detail="Live curated catalogue and hybrid search (PostgreSQL ts_rank_cd + pgvector + RRF) are not yet connected. No fake government schemes are displayed by default."
-        />
 
         <ScholarshipFilters
           filters={filters}
-          onChange={setFilters}
-          onReset={() => setFilters(INITIAL_FILTERS)}
+          onChange={handleFiltersChange}
+          onReset={handleReset}
         />
 
-        <DisclaimerBanner />
-
-        {saveNotice ? (
-          <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-            {saveNotice}
+        {filters.income_band ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Income band filter uses the band&apos;s lower INR boundary so potentially applicable schemes are not hidden prematurely. Run a deterministic eligibility check on any scheme for exact interval evaluation.
           </p>
         ) : null}
 
-        {showPreview ? (
-          <div className="space-y-4">
-            <PreviewModeBanner />
-            {filteredPreview.length === 0 ? (
-              <EmptyState
-                icon={<Search className="h-5 w-5" />}
-                title="No preview records match your filters"
-                description="Try resetting your filters or clearing the search input."
-                action={
-                  <Button variant="outline" size="sm" onClick={() => setFilters(INITIAL_FILTERS)}>
-                    Reset filters
-                  </Button>
-                }
-              />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {filteredPreview.map((scheme) => (
-                  <ScholarshipCard
-                    key={scheme.scheme_code}
-                    scheme={scheme}
-                    isSaved={savedCodes.has(scheme.scheme_code)}
-                    onToggleSave={(s) => handleToggleSave(s.scheme_code)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
+        <DisclaimerBanner />
+
+        {scholarshipsQuery.isPending ? (
+          <LoadingSkeleton rows={4} />
+        ) : scholarshipsQuery.isError ? (
+          <ErrorState
+            title="Unable to load scholarships"
+            message={
+              scholarshipsQuery.error instanceof Error
+                ? scholarshipsQuery.error.message
+                : "Scholarship Services could not be reached. Please try again."
+            }
+            onRetry={() => {
+              void scholarshipsQuery.refetch();
+            }}
+          />
+        ) : items.length === 0 ? (
           <EmptyState
             icon={<Search className="h-5 w-5" />}
-            title="Live scholarship catalogue not connected yet"
-            description="Once Scholarship Services completes Phase C curation and Phase D hybrid retrieval, verified schemes will appear here. You can optionally load isolated placeholder records to inspect the card and detail UI."
+            title="No verified scholarships match your filters"
+            description="Try clearing your search terms or resetting filters to view all verified Gujarat state and central schemes."
             action={
-              <Button variant="accent" onClick={() => setShowPreview(true)}>
-                Load UI schema preview
+              <Button type="button" variant="outline" size="sm" onClick={handleReset}>
+                Reset filters
               </Button>
             }
           />
+        ) : (
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              {items.map((scheme) => (
+                <ScholarshipCard key={scheme.scheme_code} scheme={scheme} />
+              ))}
+            </div>
+
+            {pagination && pagination.total_pages > 1 ? (
+              <nav
+                aria-label="Scholarships pagination"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700"
+              >
+                <span>
+                  Page {pagination.page} of {pagination.total_pages} ({pagination.total_items} total)
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page >= pagination.total_pages}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </nav>
+            ) : null}
+          </div>
         )}
       </div>
     </PortalShell>

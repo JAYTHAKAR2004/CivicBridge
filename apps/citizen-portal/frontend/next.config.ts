@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Self-contained server bundle for the production Docker image (Dockerfile).
+  output: "standalone",
   headers: async () => [
     {
       source: "/(.*)",

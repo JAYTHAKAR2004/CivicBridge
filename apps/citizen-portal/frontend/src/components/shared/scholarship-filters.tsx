@@ -6,15 +6,21 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { PROVISIONAL_INCOME_BANDS } from "@/config/app";
 import { useLanguage } from "@/lib/i18n/language-provider";
-import type { Coverage, EducationLevel, ScholarshipCategory } from "@/types";
+import type {
+  Coverage,
+  EducationLevel,
+  IncomeBand,
+  ScholarshipCategory,
+  ScholarshipSortOption,
+} from "@/types";
 
 export interface ScholarshipFilterState {
   query: string;
   coverage: "" | Coverage;
   education_level: "" | EducationLevel;
   category: "" | ScholarshipCategory;
-  income_band: string;
-  sort: "relevance" | "deadline" | "verified";
+  income_band: "" | IncomeBand;
+  sort: ScholarshipSortOption;
 }
 
 export function ScholarshipFilters({
@@ -40,12 +46,12 @@ export function ScholarshipFilters({
             type="search"
             value={filters.query}
             onChange={(e) => onChange({ ...filters, query: e.target.value })}
-            placeholder="Search by course, category, provider, or keyword..."
+            placeholder="Search by scheme name, code, provider, or keyword..."
             aria-label="Search scholarships"
             className="pl-9"
           />
         </div>
-        <Button variant="outline" onClick={onReset} className="shrink-0">
+        <Button type="button" variant="outline" onClick={onReset} className="shrink-0">
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           Reset filters
         </Button>
@@ -93,7 +99,9 @@ export function ScholarshipFilters({
         <Select
           aria-label="Provisional income band"
           value={filters.income_band}
-          onChange={(e) => onChange({ ...filters, income_band: e.target.value })}
+          onChange={(e) =>
+            onChange({ ...filters, income_band: e.target.value as "" | IncomeBand })
+          }
         >
           <option value="">Any income band</option>
           {PROVISIONAL_INCOME_BANDS.map((band) => (
@@ -109,13 +117,16 @@ export function ScholarshipFilters({
           onChange={(e) =>
             onChange({
               ...filters,
-              sort: e.target.value as ScholarshipFilterState["sort"],
+              sort: e.target.value as ScholarshipSortOption,
             })
           }
         >
-          <option value="relevance">Sort: Relevance</option>
-          <option value="deadline">Sort: Deadline (published)</option>
-          <option value="verified">Sort: Recently verified</option>
+          <option value="name_asc">Sort: Name (A–Z)</option>
+          <option value="name_desc">Sort: Name (Z–A)</option>
+          <option value="deadline_asc">Sort: Earliest deadline</option>
+          <option value="verified_desc">Sort: Recently verified</option>
+          <option value="income_ceiling_asc">Sort: Income ceiling (low–high)</option>
+          <option value="income_ceiling_desc">Sort: Income ceiling (high–low)</option>
         </Select>
       </div>
     </div>

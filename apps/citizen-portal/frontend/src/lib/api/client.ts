@@ -111,8 +111,13 @@ export async function apiFetch<T>(url: string, options: RequestOptions = {}): Pr
 
   if (!response.ok) {
     if (isJson) {
-      const payload = (await response.json()) as Partial<ApiErrorEnvelope>;
-      if (payload.error) {
+      let payload: Partial<ApiErrorEnvelope> | null = null;
+      try {
+        payload = (await response.json()) as Partial<ApiErrorEnvelope>;
+      } catch {
+        payload = null;
+      }
+      if (payload?.error) {
         throw new ApiClientError({
           message: payload.error.message,
           status: response.status,
@@ -143,5 +148,14 @@ export async function apiFetch<T>(url: string, options: RequestOptions = {}): Pr
     });
   }
 
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiClientError({
+      message: "Malformed JSON response from service.",
+      status: response.status,
+      code: "INVALID_RESPONSE",
+      retryable: false,
+    });
+  }
 }

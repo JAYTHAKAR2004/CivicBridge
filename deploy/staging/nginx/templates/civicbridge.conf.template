@@ -1,0 +1,191 @@
+# CivicBridge — edge ingress for staging (rendered by the nginx image's envsubst templating).
+#
+# Requires env: STAGING_FRONTEND_HOST, STAGING_PORTAL_API_HOST, STAGING_SCHOLARSHIPS_API_HOST
+# (NGINX_ENVSUBST_FILTER=^STAGING_ keeps nginx's own $variables untouched.)
+# Certificate: /etc/nginx/certs/fullchain.pem + privkey.pem must cover all three hostnames.
+#
+# Rate limiting is enforced HERE against the REAL client address ($binary_remote_addr), because the
+# Next.js same-origin proxy makes every browser appear as one peer IP to Scholarship Services.
+# Client-supplied X-Forwarded-For is never trusted: it is overwritten below and the backend ignores it.
+
+server_tokens off;
+
+map $request_method $cb_conv_read_key {
+    GET     $binary_remote_addr;
+    default "";
+}
+
+map $request_method $cb_conv_del_key {
+    DELETE  $binary_remote_addr;
+    default "";
+}
+
+limit_req_zone $binary_remote_addr zone=cb_chat:10m rate=20r/m;
+limit_req_zone $cb_conv_read_key   zone=cb_read:10m rate=60r/m;
+limit_req_zone $cb_conv_del_key    zone=cb_del:10m  rate=15r/m;
+limit_req_status 429;
+
+upstream cb_frontend {
+    server citizen-portal-frontend:3000;
+    keepalive 16;
+}
+
+upstream cb_portal_backend {
+    server citizen-portal-backend:8000;
+    keepalive 16;
+}
+
+upstream cb_scholarships_backend {
+    server scholarship-services-backend:8001;
+    keepalive 16;
+}
+
+# ---- Catch-all: unknown Host headers get no response; internal liveness probe only ---------------------
+server {
+    listen 80 default_server;
+    server_name _;
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok";
+    }
+
+    location / {
+        return 444;
+    }
+}
+
+# ---- HTTP -> HTTPS -------------------------------------------------------------------------------
+server {
+    listen 80;
+    server_name ${STAGING_FRONTEND_HOST} ${STAGING_PORTAL_API_HOST} ${STAGING_SCHOLARSHIPS_API_HOST};
+    return 301 https://$host$request_uri;
+}
+
+# ---- Citizen Portal frontend (+ same-origin assistant proxy) ----------------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${STAGING_FRONTEND_HOST};
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+    proxy_redirect off;
+
+    # Assistant chat: 20 requests/min per client IP (burst 10).
+    location = /api/assistant/chat {
+        limit_except POST { deny all; }
+        limit_req zone=cb_chat burst=10 nodelay;
+        client_max_body_size 64k;
+        proxy_pass http://cb_frontend;
+    }
+
+    # Conversation list/read: 60/min per client IP (burst 20); delete: 15/min per client IP (burst 5).
+    # Regex containing `{n,m}` quantifiers MUST be quoted in nginx (verified with `nginx -t`).
+    location ~ "^/api/assistant/conversations(/conv_[A-Za-z0-9_-]{1,59})?$" {
+        limit_except GET DELETE { deny all; }
+        limit_req zone=cb_read burst=20 nodelay;
+        limit_req zone=cb_del  burst=5  nodelay;
+        client_max_body_size 4k;
+        proxy_pass http://cb_frontend;
+    }
+
+    # Any other assistant path never reaches the application.
+    location /api/assistant/ {
+        return 404;
+    }
+
+    location / {
+        client_max_body_size 1m;
+        proxy_pass http://cb_frontend;
+    }
+}
+
+# ---- Citizen Portal backend API ---------------------------------------------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${STAGING_PORTAL_API_HOST};
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+    proxy_redirect off;
+
+    location ~ ^/(docs|redoc|openapi\.json)(/|$) {
+        return 404;
+    }
+
+    location / {
+        client_max_body_size 64k;
+        proxy_pass http://cb_portal_backend;
+    }
+}
+
+# ---- Scholarship Services public API (discovery / eligibility / documents) --------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${STAGING_SCHOLARSHIPS_API_HOST};
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+    proxy_redirect off;
+
+    # The assistant is reachable ONLY through the same-origin Next.js proxy
+    # (/api/assistant/* on the frontend host), never directly from browsers.
+    location /api/v1/assistant/ {
+        return 404;
+    }
+
+    location ~ ^/(docs|redoc|openapi\.json)(/|$) {
+        return 404;
+    }
+
+    location / {
+        client_max_body_size 64k;
+        proxy_pass http://cb_scholarships_backend;
+    }
+}

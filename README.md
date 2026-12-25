@@ -1,15 +1,15 @@
 # CivicBridge
 ### Connecting Students with Scholarships Through an Open Network of Intelligent AI Agents
 
-> **Project status:** Architecture & ACP v1.0 documentation synchronization in progress (**no application code, database migrations, or live conformance tests implemented yet**)
+> **Project status:** **Local Hackathon MVP Implemented & Verified (Phases A–D.3 complete)** — Next.js Citizen Portal frontend, dual FastAPI backends (`citizen-portal-backend` & `scholarship-services-backend`), isolated PostgreSQL 16 + `pgvector` databases, `5` verified Gujarat/Central scholarship schemes, deterministic C1 eligibility engine, document guidance checklists, and grounded scholarship assistant (`SCHOLARSHIPS_LLM_PROVIDER=none`, `SCHOLARSHIPS_EMBEDDING_PROVIDER=none`).
 >
-> **Conformance baseline:** [Worldwide Agentic Web MVP Profile 0.3](docs/architecture/agentic-web-conformance.md) (`cognizant-ai-labs/agentic-web`, commit `b33d11b22326668f030ab7496083980b0b6fc5db`; Stage 1 checks currently **`NOT TESTED`**; **Gemini direct browser execution is `UNVERIFIED`** pending a separate protocol experiment).
+> **Architecture & Conformance baseline:** [Worldwide Agentic Web MVP Profile 0.3](docs/architecture/agentic-web-conformance.md) (`cognizant-ai-labs/agentic-web`, commit `b33d11b22326668f030ab7496083980b0b6fc5db`). **Live MCP (`/mcp`), Open Agentic Web browser runtime integration, and `check_site.mjs` conformance remain `NOT TESTED` / deferred**, and **Gemini direct browser execution remains `UNVERIFIED`**.
 
 ---
 
 ## Documentation Navigation
 
-All technical architecture, requirements, API, planning, and conformance documents live under `docs/`. Everything described represents **planned architecture**, not implemented runtime functionality.
+All technical architecture, requirements, API, planning, and conformance documents live under `docs/`. Architecture documents cover both the implemented MVP foundation and the broader planned Open Agentic Web target architecture.
 
 | Area | Document | Description |
 |---|---|---|
@@ -24,17 +24,122 @@ All technical architecture, requirements, API, planning, and conformance documen
 | **Requirements** | [Functional Requirements](docs/requirements/functional-requirements.md) | Product scope, actors, `FR-01`–`FR-18` with workflows/acceptance criteria, traceability matrix |
 | **Requirements** | [Non-Functional Requirements](docs/requirements/non-functional-requirements.md) | `NFR-01`–`NFR-13` covering performance, security, privacy, NFC i18n, accessibility, explainability |
 | **API** | [API Design](docs/api/api-design.md) | Internal FastAPI REST contracts (`/api/v1/*`), separated from Open Agentic Web protocol interfaces |
+| **Submission** | [Devpost Submission Writeup](docs/submission.md) | Project submission narrative (inspiration, features, build, highlights, learnings) |
 
 ### Development Status
 
 | Deliverable | Status |
 |---|---|
-| Technical architecture & ACP v1.0 synchronized documentation | **Planned design complete** (in review on `docs/acp-v1-phase2-sync`) |
+| Technical architecture & ACP v1.0 synchronized documentation | **Completed** |
 | Official Open Agentic Web spec verification (`MVP Profile 0.3`) | Verified against commit `b33d11b22326668f030ab7496083980b0b6fc5db` |
+| Dual FastAPI backends, isolated PostgreSQL 16 + `pgvector` DBs & Alembic migrations | **Implemented & verified** (Phase A) |
+| Student auth (`HttpOnly` / `SameSite=Lax` sessions, CSRF, revocation) & Next.js portal | **Implemented & verified** (Phases B / B.1) |
+| Deterministic C1 eligibility engine (`potentially_eligible` / `not_eligible` / `insufficient_information`) | **Implemented & verified** (Phase C1) |
+| Official-source scholarship KB (`5` verified schemes; `GJ-PMS-SEBC` draft excluded) | **Implemented & verified** (Phase C2) |
+| Scholarship Discovery API, Document Guidance API & Hybrid Retrieval (`ts_rank_cd` + `vector(768)` + RRF) | **Implemented & verified** (Phases C3–C5.1) |
+| Grounded Conversational Assistant (PostgreSQL persistence, PII/UPI redaction, CSRF, deterministic fallback) | **Implemented & verified** (Phases C6–C6.15) |
+| Local Docker stack & real Chrome Playwright E2E validation (Mobile / Tablet / Desktop) | **Verified** (Phases D.1–D.3) |
+| External LLM & embedding providers (`SCHOLARSHIPS_LLM_PROVIDER`, `SCHOLARSHIPS_EMBEDDING_PROVIDER`) | **Disabled by default (`none`)** — deterministic grounded fallback active |
+| Portal `/profile`, `/saved`, `/settings` backend persistence endpoints | **Deferred** (honest unavailable notices shown in UI) |
 | Gemini direct browser execution compatibility | **`UNVERIFIED`** (deferred separate experiment) |
-| Live MCP (`2025-06-18`) vs `bridge/` interoperability | **`NOT TESTED`** (deferred separate spike) |
-| Frontend, backend, DB migrations & Docker Compose | **Not implemented yet** (next milestone: Phase A — Foundation) |
-| Agent manifests, `.network.json`, runtime integration & `check_site.mjs` | **Not implemented / `NOT TESTED`** |
+| Live MCP (`2025-06-18`) vs `bridge/` interoperability & `check_site.mjs` | **Not implemented / `NOT TESTED`** (deferred) |
+
+---
+
+## Implemented MVP Features vs. Deferred Scope
+
+### Implemented & Verified in Current Local MVP
+
+- **Student Authentication & Session Security:** Registration with validation, login with generic errors, `HttpOnly` + `SameSite=Lax` cookies, reload session persistence, logout revocation, and `401` rejection of forged/revoked cookies.
+- **Student Dashboard:** Live connectivity indicators for both backend services, published scholarship deadlines (`PM-USP CSSS`), and quick navigation across workflows.
+- **Scholarship Discovery & Detail:** Live search, coverage/education-level/category filters, sorting, and detail pages backed by `5` verified Gujarat and Central schemes (with draft scheme `GJ-PMS-SEBC` strictly excluded).
+- **Deterministic C1 Eligibility Engine:** Evaluates student inputs against structured rule groups and returns `potentially_eligible`, `not_eligible`, or `insufficient_information` with rule-by-rule explanations (never overridden by an LLM).
+- **Document Guidance & Checklist:** Scheme-specific mandatory and conditional document checklists with official instructions and `en` / `gu` / `hi` language switching.
+- **Grounded Scholarship Assistant:** Multi-turn conversation with same-origin Next.js proxy (`/api/assistant/*`), PostgreSQL persistence, pre-egress PII & UPI redaction (`[REDACTED_*]`), CSRF token protection and reload recovery, and deterministic C1 cards without requiring external LLM API keys.
+
+### Deferred / Not Active in Current Demo
+
+- **External LLM & Embedding APIs:** Intentionally disabled (`none`) so the hackathon demo runs deterministically without paid API dependencies.
+- **Citizen Portal Profile / Saved / Consent Persistence APIs:** `/profile`, `/saved`, and `/settings` render honest unavailable notices while backend persistence endpoints remain deferred.
+- **Open Agentic Web Live Runtime & MCP Facade:** Agent manifests, `.network.json`, live `/mcp`, browser runtime integration, and `check_site.mjs` conformance remain planned/untested.
+- **Public Cloud Deployment:** Configured for local Docker demonstration (`http://127.0.0.1:3000`); no public DNS or TLS deployment is provisioned.
+
+---
+
+## Screenshots
+
+Captured directly from the live local MVP (`http://127.0.0.1:3000`) using a dedicated non-personal demo account:
+
+| Landing Page | Student Dashboard |
+|---|---|
+| ![CivicBridge Landing Page](docs/screenshots/01-landing.png) | ![CivicBridge Student Dashboard](docs/screenshots/02-dashboard.png) |
+
+| Scholarship Discovery | Deterministic C1 Eligibility Assessment |
+|---|---|
+| ![CivicBridge Scholarship Discovery](docs/screenshots/03-scholarships.png) | ![CivicBridge C1 Eligibility Result](docs/screenshots/04-eligibility-c1.png) |
+
+| Document Guidance & Checklist | Grounded Scholarship Assistant |
+|---|---|
+| ![CivicBridge Document Checklist](docs/screenshots/05-documents.png) | ![CivicBridge Scholarship Assistant](docs/screenshots/06-assistant.png) |
+
+---
+
+## Local Setup & Quickstart
+
+### Prerequisites
+
+- **Docker Desktop** (Linux containers)
+- **Node.js 22 LTS** & **npm** (for local Next.js frontend dev server)
+- **Python 3.12** (optional, for running local pytest suites outside Docker)
+
+### 1. Configure Environment
+
+Copy `.env.example` to `.env` if you have not already configured local variables:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+By default, external AI providers remain disabled (`SCHOLARSHIPS_LLM_PROVIDER=none`, `SCHOLARSHIPS_EMBEDDING_PROVIDER=none`).
+
+### 2. Start Backend & Database Services (Docker Compose)
+
+Start both isolated PostgreSQL 16 (`pgvector`) databases and both FastAPI backends with the local frontend origin:
+
+```powershell
+$env:SCHOLARSHIPS_ALLOWED_ORIGINS = "http://127.0.0.1:3000"
+docker compose up -d portal-postgres scholarships-postgres citizen-portal-backend scholarship-services-backend
+```
+
+Verify container health and backend readiness:
+
+```powershell
+docker ps --format "table {{.Names}}\t{{.Status}}"
+curl.exe -s http://127.0.0.1:8000/ready
+curl.exe -s http://127.0.0.1:8001/ready
+```
+
+### 3. Start the Next.js Citizen Portal Frontend
+
+```powershell
+npm --prefix apps/citizen-portal/frontend install
+npm --prefix apps/citizen-portal/frontend run dev
+```
+
+Open **`http://127.0.0.1:3000`** in Chrome *(use `127.0.0.1`, not `localhost`, so browser origin and `SameSite=Lax` cookies match `PORTAL_ALLOWED_ORIGINS` and `SCHOLARSHIPS_ALLOWED_ORIGINS`)*.
+
+### 4. Run Verification Suites
+
+```powershell
+# Frontend typecheck, lint, and Vitest (44 tests)
+npm --prefix apps/citizen-portal/frontend run typecheck
+npm --prefix apps/citizen-portal/frontend run lint
+npm --prefix apps/citizen-portal/frontend run test
+
+# Backend pytest suites (isolated Docker test runner)
+docker compose -f docker-compose.test.yml run --rm citizen-portal-test
+docker compose -f docker-compose.test.yml run --rm scholarship-services-test
+```
 
 ---
 
@@ -310,20 +415,20 @@ Do not infer a deadline from an earlier application cycle. Expired, unverified, 
 
 ## 7. Technology stack
 
-The following is the approved planned stack. Final package versions and embedding model dimensions will be pinned during implementation.
+The following reflects the implemented MVP stack alongside deferred Open Agentic Web target components:
 
-| Layer | Planned technology | Purpose |
+| Layer | Technology | Purpose & Current State |
 |---|---|---|
-| Frontend | Next.js, React, TypeScript | Citizen Portal & standalone Scholarship Services explorer |
-| Backend | Python, FastAPI | Application APIs, auth/sessions, curation, deterministic rules, planned `/mcp` |
-| Relational database | PostgreSQL 16 (two isolated DBs) | Portal state (`user_sessions`, profiles, snapshots, consent) & scholarship catalogue |
-| Vector search | `pgvector` (model & dimension TBD) | Semantic retrieval (`vector` ≤ 2,000 dims or `halfvec` ≤ 4,000 dims) |
-| Retrieval | PostgreSQL `ts_rank_cd` (BM25-like approx.) + vector + RRF | Hybrid multilingual scholarship retrieval (NFC normalized) |
-| LLM | Verified OpenAI-compatible BYOK routers; **Gemini browser: `UNVERIFIED`** | Natural-language understanding and explanations |
-| LLM framework | LangChain, where useful (backend only) | Ingestion/retrieval helpers |
-| Containers | Docker, Docker Compose (`127.0.0.1:` dev ports) | Isolated local development and service packaging |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS | Citizen Portal UI + same-origin API proxies (`/api/assistant/*`, `/api/scholarships/*`) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy, Alembic | Dual independent services (`citizen-portal-backend`, `scholarship-services-backend`), auth/sessions, deterministic C1 engine, discovery, documents, assistant |
+| Relational database | PostgreSQL 16 (two isolated DBs) | `civicbridge_portal_db` (users, `user_sessions`, `consent_records`) & `civicbridge_scholarships_db` (schemes, rule groups/rules, documents, chunks, assistant conversations) |
+| Vector search | `pgvector` (`vector(768)`) | Schema & ingestion pipeline implemented; embedding provider defaults to `none` |
+| Retrieval | PostgreSQL `ts_rank_cd` (BM25-like lexical ranking) + `pgvector` + RRF | Hybrid multilingual retrieval (NFC normalized); BM25 lexical path active when embeddings are `none` |
+| LLM / Assistant | Deterministic grounded fallback (`SCHOLARSHIPS_LLM_PROVIDER=none`) | LangChain Gemini adapter implemented but disabled by default; **Gemini browser execution: `UNVERIFIED`** |
+| Testing | Vitest, Pytest, Playwright (real Chrome) | Automated unit/API/proxy suites + 3-viewport browser E2E validation |
+| Containers | Docker, Docker Compose (`127.0.0.1:` dev ports) | Isolated local services, health checks, non-root runtime images |
 | Source control | Git and GitHub | Version control and collaboration |
-| Agent interoperability | Official Open Agentic Web MVP Profile 0.3 & unmodified browser runtime | Published network discovery and execution (`NOT TESTED` yet) |
+| Agent interoperability | Official Open Agentic Web MVP Profile 0.3 | Target architecture documented; live runtime, `/mcp`, and `check_site.mjs` remain **`NOT TESTED`** / deferred |
 
 ---
 
@@ -471,16 +576,13 @@ The source repository is a monorepo for development convenience. The Citizen Por
 
 | Phase | Deliverable | Status |
 |---|---|---|
-| 1 | Repository foundation and initial project documentation | Complete |
-| 2 | HLD, LLD, data model and architecture review | Complete |
-| 3 | Verify official challenge specification (MVP Profile 0.3) and reference runtime | Complete (commit `b33d11b22326668f030ab7496083980b0b6fc5db`) |
-| 4 | ACP v1.0 planning, Phase 1 (conformance + DB), Phase 2 (doc sync) | In review (`docs/acp-v1-phase2-sync`) |
-| 5 | Phase A — Foundation (shared schemas, Docker Compose, DB migrations, health, logging) | Upcoming |
-| 6 | Phase B — Auth, opaque sessions, CSRF, profile, saved snapshots, consent revocation | Planned |
-| 7 | Phase C–E — Curated scholarship KB, hybrid retrieval, deterministic eligibility engine | Planned |
-| 8 | Phase F — Citizen Portal & standalone Scholarship Services frontends (EN/GU/HI) | Planned |
-| 9 | Phase G — Open Agentic Web interoperability, Gemini & MCP spikes, runtime integration | Planned |
-| 10 | Phase H — Security hardening, E2E testing, independent HTTPS deployment & live demo | Planned |
+| 1–4 | Architecture documentation, HLD/LLD, MVP Profile 0.3 verification (`b33d11b22326668f030ab7496083980b0b6fc5db`), ACP v1.0 sync | **Complete** |
+| Phase A | Dual-backend FastAPI foundation, shared schemas, Docker Compose, DB migrations, health & security hardening | **Complete** |
+| Phase B / B.1 | Auth, `HttpOnly` opaque sessions, CSRF, Citizen Portal frontend, responsive UI & accessibility polish | **Complete** |
+| Phase C1–C5.1 | Deterministic C1 eligibility engine, `5` verified scholarship schemes, Discovery API, Document Guidance API, Hybrid RAG (`ts_rank_cd` + `vector(768)` + RRF) | **Complete** |
+| Phase C6 (C6-01–C6-15) | Grounded Conversational Assistant, PII/UPI redaction, slot-extraction & prompt-injection hardening, PostgreSQL concurrency | **Complete** |
+| Phase D.1–D.3 | Local Docker MVP startup, full-stack live integration, automated test suites & real Chrome Playwright E2E validation | **Complete** |
+| Future (Deferred) | Portal `/profile`, `/saved`, `/settings` backend persistence, optional live LLM/embedding providers, Open Agentic Web runtime / `/mcp` / `check_site.mjs` live conformance, public HTTPS deployment | **Planned / Deferred** |
 
 ---
 

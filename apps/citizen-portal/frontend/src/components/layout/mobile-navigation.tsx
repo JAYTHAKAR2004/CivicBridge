@@ -35,9 +35,9 @@ export function MobileNavigation({
 
   return (
     <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
-      <div className="fixed inset-0 bg-slate-950/50" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 bg-navy-950/45" onClick={onClose} aria-hidden="true" />
       <div className="relative flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
+        <div className="flex h-16 items-center justify-between border-b border-border-subtle px-4">
           <CivicBridgeLogo />
           <Button variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.closeMenu}>
             <X className="h-5 w-5" />
@@ -56,13 +56,16 @@ export function MobileNavigation({
                 onClick={onClose}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
                   active
-                    ? "bg-navy-900 text-white"
-                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                    ? "border-l-2 border-terracotta-600 bg-ivory font-semibold text-navy-900"
+                    : "text-ink-secondary hover:bg-sand-light/70 hover:text-navy-900"
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Icon
+                  className={cn("h-4 w-4 shrink-0", active ? "text-terracotta-700" : "text-ink-muted")}
+                  aria-hidden="true"
+                />
                 <span>{item.label}</span>
               </Link>
             );

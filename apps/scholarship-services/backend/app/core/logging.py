@@ -18,6 +18,7 @@ def _resolve_environment(env: str | None) -> str:
     raw = os.getenv("SCHOLARSHIPS_ENV", "development").strip().lower()
     return raw or "development"
 
+
 request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 REDACTED = "[REDACTED]"
@@ -30,33 +31,70 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
         "x-csrf-token",
         "password",
         "password_hash",
+        "passwd",
+        "otp",
+        "cvv",
         "token",
         "token_hash",
         "session_token",
         "session_secret",
+        "scholarships_session_secret",
+        "owner_session_hash",
         "csrf_token",
         "csrf_token_hash",
         "api_key",
         "embedding_api_key",
+        "gemini_api_key",
+        "scholarships_gemini_api_key",
         "secret",
         "email",
+        "phone",
+        "mobile",
+        "upi",
+        "ifsc",
         "annual_family_income",
         "aadhaar",
         "aadhaar_number",
         "pan",
+        "pan_number",
         "bank_account",
+        "bank_account_number",
     }
+)
+
+_SENSITIVE_KEY_SUBSTRINGS: tuple[str, ...] = (
+    "password",
+    "secret",
+    "api_key",
+    "token",
+    "cookie",
+    "authorization",
+    "aadhaar",
+    "bank_account",
+    "gemini_key",
 )
 
 _SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
-    re.compile(r"\b(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{12,}|otk_[A-Za-z0-9_-]{12,})\b"),
+    re.compile(
+        r"\b(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{12,}|otk_[A-Za-z0-9_-]{12,}"
+        r"|ghp_[A-Za-z0-9]{20,})\b"
+    ),
+    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"\b[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,32}(?!\.[A-Za-z])\b"),
+    re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b"),
+    re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)"),
+    re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)"),
 )
 
 
 def redact_value(value: Any, key: str | None = None) -> Any:
-    if key is not None and key.lower() in SENSITIVE_KEYS:
-        return REDACTED
+    if key is not None:
+        lowered_key = key.lower()
+        if lowered_key in SENSITIVE_KEYS or any(
+            sub in lowered_key for sub in _SENSITIVE_KEY_SUBSTRINGS
+        ):
+            return REDACTED
     if isinstance(value, dict):
         return {k: redact_value(v, str(k)) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

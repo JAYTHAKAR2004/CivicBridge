@@ -48,10 +48,32 @@ class Settings(BaseSettings):
     scholarships_mcp_allowed_origins: str = "http://127.0.0.1:3000,http://localhost:3001"
     scholarships_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
-    # Deferred embedding & admin settings (embedding model and vector dimension are NOT finalized).
+    # Retrieval & embedding provider settings (Phase C5).
+    # Default provider is `none` so lexical BM25-like search operates without live API keys.
+    scholarships_embedding_provider: Literal["none", "gemini", "openai_compatible"] = "none"
     scholarships_embedding_api_key: str = Field(default="", repr=False)
     scholarships_embedding_model: str = ""
+    scholarships_embedding_version: str = "v1"
+    scholarships_embedding_dim: int = Field(default=768, ge=1, le=2000)
+    scholarships_embedding_base_url: str = ""
+    scholarships_embedding_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    scholarships_embedding_max_retries: int = Field(default=2, ge=0, le=5)
+    scholarships_rrf_k: int = Field(default=60, ge=1, le=1000)
     scholarships_admin_auth_config: str = Field(default="", repr=False)
+
+    # Conversational Assistant settings (Phase C6).
+    # Default provider is `none` so deterministic grounded fallback operates with zero paid API calls.
+    scholarships_llm_provider: Literal["none", "gemini"] = "none"
+    scholarships_gemini_api_key: str = Field(default="", repr=False)
+    scholarships_gemini_model: str = "gemini-2.5-flash"
+    scholarships_llm_timeout_seconds: float = Field(default=20.0, gt=0.0, le=120.0)
+    scholarships_llm_max_retries: int = Field(default=2, ge=0, le=5)
+    scholarships_llm_max_output_tokens: int = Field(default=1024, ge=64, le=4096)
+    scholarships_assistant_max_history_turns: int = Field(default=8, ge=1, le=30)
+    scholarships_assistant_conversation_ttl_days: int = Field(default=7, ge=1, le=90)
+    scholarships_assistant_session_cookie_name: str = "cb_assistant_session"
+    scholarships_assistant_rate_limit_per_minute: int = Field(default=30, ge=1, le=300)
+    scholarships_assistant_purge_interval_seconds: int = Field(default=3600, ge=60, le=86400)
 
     @field_validator("scholarships_database_url")
     @classmethod
@@ -66,6 +88,20 @@ class Settings(BaseSettings):
         if not value.startswith(("https://", "http://")):
             raise ValueError("SCHOLARSHIPS_PUBLIC_URL must start with https:// or http://.")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def validate_llm_configuration(self) -> "Settings":
+        """Fail fast if Gemini LLM provider is enabled without required config (C6-14)."""
+        if self.scholarships_llm_provider == "gemini":
+            if not self.scholarships_gemini_api_key.strip():
+                raise ValueError(
+                    "SCHOLARSHIPS_GEMINI_API_KEY is required when SCHOLARSHIPS_LLM_PROVIDER=gemini."
+                )
+            if not self.scholarships_gemini_model.strip():
+                raise ValueError(
+                    "SCHOLARSHIPS_GEMINI_MODEL is required when SCHOLARSHIPS_LLM_PROVIDER=gemini."
+                )
+        return self
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

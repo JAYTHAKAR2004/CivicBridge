@@ -3,23 +3,22 @@
 import ast
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-import pytest
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
 
+import app.models  # noqa: F401
 from app.core.config import Settings
 from app.core.logging import REDACTED, JsonLogFormatter, redact_value
 from app.db.base import Base
 from app.main import create_app
-import app.models  # noqa: F401
 from shared.common.enums import ConditionType, Coverage, RuleOperator
 from shared.schemas.common import ErrorEnvelope, HealthResponse, ReadinessResponse
-
 
 EXPECTED_TABLES = {
     "scholarship_sources",
@@ -28,7 +27,10 @@ EXPECTED_TABLES = {
     "eligibility_rules",
     "scholarship_documents",
     "scholarship_chunks",
+    "scholarship_embeddings",
     "scholarship_service_audit_logs",
+    "assistant_conversations",
+    "assistant_messages",
 }
 
 
@@ -144,7 +146,10 @@ def test_shared_enums_importable() -> None:
 
 def test_scholarships_models_and_constraints() -> None:
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
-    assert "scholarship_embeddings" not in Base.metadata.tables
+    assert "scholarship_embeddings" in Base.metadata.tables
+    embeddings = Base.metadata.tables["scholarship_embeddings"]
+    emb_checks = [str(c.sqltext) for c in embeddings.constraints if isinstance(c, CheckConstraint)]
+    assert any("embedding_dim = 768" in s for s in emb_checks)
 
     # scholarship_schemes uses cardinality(...) >= 1 and localized key CHECKs.
     schemes = Base.metadata.tables["scholarship_schemes"]
@@ -184,7 +189,7 @@ def test_alembic_configuration_and_migration_discovery() -> None:
     assert (backend_root / "alembic.ini").is_file()
     versions_dir = backend_root / "app" / "db" / "migrations" / "versions"
     migration_files = sorted(versions_dir.glob("*.py"))
-    assert len(migration_files) == 1
+    assert len(migration_files) == 3
 
     source = migration_files[0].read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -198,3 +203,19 @@ def test_alembic_configuration_and_migration_discovery() -> None:
     assert "to_tsvector('simple'" in source
     assert "fk_eligibility_rules_group_scheme_composite" in source
     assert "cardinality(categories) >= 1" in source
+
+    source_0002 = migration_files[1].read_text(encoding="utf-8")
+    tree_0002 = ast.parse(source_0002)
+    func_names_0002 = {node.name for node in tree_0002.body if isinstance(node, ast.FunctionDef)}
+    assert {"upgrade", "downgrade"}.issubset(func_names_0002)
+    assert 'revision: str = "0002_retrieval_embeddings"' in source_0002
+    assert 'down_revision: str | None = "0001_initial_scholarships_schema"' in source_0002
+    assert "EMBEDDING_DIMENSION = 768" in source_0002
+    assert "vector_cosine_ops" in source_0002
+
+    source_0003 = migration_files[2].read_text(encoding="utf-8")
+    tree_0003 = ast.parse(source_0003)
+    func_names_0003 = {node.name for node in tree_0003.body if isinstance(node, ast.FunctionDef)}
+    assert {"upgrade", "downgrade"}.issubset(func_names_0003)
+    assert 'revision: str = "0003_assistant_conversations"' in source_0003
+    assert 'down_revision: str | None = "0002_retrieval_embeddings"' in source_0003

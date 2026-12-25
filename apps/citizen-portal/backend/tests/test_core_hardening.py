@@ -5,15 +5,14 @@ import logging
 import sys
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-import pytest
 
-from app.core.config import Settings, _DEFAULT_DEV_SESSION_SECRET
+from app.core.config import _DEFAULT_DEV_SESSION_SECRET, Settings
 from app.core.logging import REDACTED, JsonLogFormatter, request_id_ctx
 from app.core.middleware import MAX_REQUEST_ID_LENGTH, resolve_request_id
 from app.main import create_app
-
 
 _STRONG_PROD_SECRET = "K9v!mQ2#zP7@xL4$nR8^wT3&yF6*cH1d"
 
@@ -33,10 +32,15 @@ def _make_exception_record(message: str, exc: Exception) -> logging.LogRecord:
         )
 
 
-def test_production_rejects_default_and_weak_secrets_without_leaking_values() -> None:
-    # Default dev secret rejected in production.
+def test_production_rejects_default_and_weak_secrets_without_leaking_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PORTAL_SESSION_SECRET", raising=False)
+
+    # Default dev secret rejected in production (isolated from local .env).
     with pytest.raises(ValidationError) as exc_default:
         Settings(
+            _env_file=None,
             portal_env="production",
             portal_cookie_secure=True,
         )
@@ -86,8 +90,11 @@ def test_production_enforces_secure_cookie_and_accepts_strong_config() -> None:
     assert _STRONG_PROD_SECRET not in repr(valid)
 
 
-def test_development_defaults_remain_convenient() -> None:
-    dev = Settings(portal_env="development")
+def test_development_defaults_remain_convenient(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PORTAL_SESSION_SECRET", raising=False)
+    monkeypatch.delenv("PORTAL_COOKIE_SECURE", raising=False)
+
+    dev = Settings(_env_file=None, portal_env="development")
     assert dev.portal_session_secret == _DEFAULT_DEV_SESSION_SECRET
     assert dev.portal_cookie_secure is False
 
@@ -144,8 +151,12 @@ def test_json_log_formatter_suppresses_exception_details_in_production() -> None
 
     token = request_id_ctx.set("req_corr_123")
     try:
-        prod_output = JsonLogFormatter(service_name="citizen-portal-backend", env="production").format(record)
-        staging_output = JsonLogFormatter(service_name="citizen-portal-backend", env="staging").format(record)
+        prod_output = JsonLogFormatter(
+            service_name="citizen-portal-backend", env="production"
+        ).format(record)
+        staging_output = JsonLogFormatter(
+            service_name="citizen-portal-backend", env="staging"
+        ).format(record)
     finally:
         request_id_ctx.reset(token)
 
@@ -167,7 +178,9 @@ def test_json_log_formatter_keeps_redacted_traceback_in_development() -> None:
 
     token = request_id_ctx.set("req_dev_456")
     try:
-        dev_output = JsonLogFormatter(service_name="citizen-portal-backend", env="development").format(record)
+        dev_output = JsonLogFormatter(
+            service_name="citizen-portal-backend", env="development"
+        ).format(record)
     finally:
         request_id_ctx.reset(token)
 
@@ -180,7 +193,9 @@ def test_json_log_formatter_keeps_redacted_traceback_in_development() -> None:
     assert secret_token not in dev_output
 
 
-def test_json_log_formatter_reads_portal_env_when_env_omitted(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_json_log_formatter_reads_portal_env_when_env_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     record = _make_exception_record("Oops", RuntimeError("sensitive internal detail"))
     monkeypatch.setenv("PORTAL_ENV", "production")
     output = JsonLogFormatter(service_name="citizen-portal-backend").format(record)
@@ -208,3 +223,21 @@ def test_create_app_passes_explicit_portal_logging_settings() -> None:
         level="WARNING",
         env="production",
     )
+
+
+def test_api_docs_disabled_in_production_and_enabled_in_development() -> None:
+    prod_settings = Settings(
+        portal_env="production",
+        portal_session_secret=_STRONG_PROD_SECRET,
+        portal_cookie_secure=True,
+    )
+    with patch("app.main.get_settings", return_value=prod_settings):
+        prod_client = TestClient(create_app())
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert prod_client.get(path).status_code == 404
+
+    dev_settings = Settings(portal_env="development")
+    with patch("app.main.get_settings", return_value=dev_settings):
+        dev_client = TestClient(create_app())
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert dev_client.get(path).status_code == 200

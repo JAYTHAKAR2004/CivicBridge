@@ -1,4 +1,3 @@
-import { appConfig } from "@/config/app";
 import { apiFetch, EndpointUnavailableError } from "@/lib/api/client";
 import type { LoginInput, RegisterInput } from "@/lib/validation/schemas";
 import type { IntegrationStatus, UserAccount } from "@/types";
@@ -15,7 +14,7 @@ export interface CsrfTokenResponse {
 }
 
 export async function loginAccount(input: LoginInput): Promise<AuthSessionResult> {
-  return apiFetch<AuthSessionResult>(`${appConfig.portalApiBase}/api/v1/auth/login`, {
+  return apiFetch<AuthSessionResult>("/api/portal/auth/login", {
     method: "POST",
     includeCredentials: true,
     body: JSON.stringify({
@@ -28,7 +27,7 @@ export async function loginAccount(input: LoginInput): Promise<AuthSessionResult
 export async function registerAccount(
   input: Omit<RegisterInput, "confirmPassword">
 ): Promise<UserAccount> {
-  return apiFetch<UserAccount>(`${appConfig.portalApiBase}/api/v1/auth/register`, {
+  return apiFetch<UserAccount>("/api/portal/auth/register", {
     method: "POST",
     includeCredentials: true,
     body: JSON.stringify({
@@ -40,25 +39,22 @@ export async function registerAccount(
 }
 
 export async function getCurrentUser(): Promise<UserAccount> {
-  return apiFetch<UserAccount>(`${appConfig.portalApiBase}/api/v1/auth/me`, {
+  return apiFetch<UserAccount>("/api/portal/auth/me", {
     method: "GET",
     includeCredentials: true,
   });
 }
 
 export async function fetchCsrfToken(): Promise<string> {
-  const payload = await apiFetch<CsrfTokenResponse>(
-    `${appConfig.portalApiBase}/api/v1/auth/csrf`,
-    {
-      method: "GET",
-      includeCredentials: true,
-    }
-  );
+  const payload = await apiFetch<CsrfTokenResponse>("/api/portal/auth/csrf", {
+    method: "GET",
+    includeCredentials: true,
+  });
   return payload.csrf_token;
 }
 
 export async function logoutAccount(csrfToken: string): Promise<void> {
-  await apiFetch<void>(`${appConfig.portalApiBase}/api/v1/auth/logout`, {
+  await apiFetch<void>("/api/portal/auth/logout", {
     method: "POST",
     includeCredentials: true,
     csrfToken,

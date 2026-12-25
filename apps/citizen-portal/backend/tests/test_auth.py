@@ -1,11 +1,12 @@
 """Comprehensive Phase B tests for authentication, Argon2id, opaque sessions, CSRF, and rate limiting."""
 
-from datetime import UTC, datetime, timedelta
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
+from shared.schemas.common import ErrorEnvelope
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, get_settings
@@ -14,8 +15,6 @@ from app.core.security import hash_password, hash_session_token, verify_password
 from app.db.session import get_db_session
 from app.main import create_app
 from app.models.portal import User, UserSession
-from shared.schemas.common import ErrorEnvelope
-
 
 _STRONG_PROD_SECRET = "A9x!mQ4#vP7@zL2$nR8^wT3&yF6*cH1k"
 
@@ -38,7 +37,9 @@ class InMemoryAuthDB:
             if isinstance(obj, User):
                 if obj.id is None:
                     obj.id = uuid.uuid4()
-                existing_emails = {str(u.email).lower() for u in self.users.values() if u.id != obj.id}
+                existing_emails = {
+                    str(u.email).lower() for u in self.users.values() if u.id != obj.id
+                }
                 existing_emails.update(str(u.email).lower() for u in new_users)
                 if str(obj.email).lower() in existing_emails:
                     self._pending.clear()
@@ -132,7 +133,11 @@ def test_register_success_normalization_and_argon2id_storage() -> None:
     raw_password = "SafeStudent!2026"
     resp = client.post(
         "/api/v1/auth/register",
-        json={"email": "  Student@Example.EDU ", "password": raw_password, "preferred_language": "gu"},
+        json={
+            "email": "  Student@Example.EDU ",
+            "password": raw_password,
+            "preferred_language": "gu",
+        },
     )
     assert resp.status_code == 201
     body = resp.json()
@@ -153,15 +158,39 @@ def test_register_rejects_invalid_email_weak_password_and_duplicate() -> None:
     db = InMemoryAuthDB()
     client, _ = _make_test_app(db)
 
-    assert client.post("/api/v1/auth/register", json={"email": "bad-email", "password": "SafePassword!1"}).status_code == 422
-    assert client.post("/api/v1/auth/register", json={"email": "a@example.edu", "password": "short1!"}).status_code == 422
-    assert client.post("/api/v1/auth/register", json={"email": "a@example.edu", "password": "onlylettersonly"}).status_code == 422
-    assert client.post("/api/v1/auth/register", json={"email": "a@example.edu", "password": "          "}).status_code == 422
+    assert (
+        client.post(
+            "/api/v1/auth/register", json={"email": "bad-email", "password": "SafePassword!1"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register", json={"email": "a@example.edu", "password": "short1!"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register", json={"email": "a@example.edu", "password": "onlylettersonly"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/register", json={"email": "a@example.edu", "password": "          "}
+        ).status_code
+        == 422
+    )
 
-    first = client.post("/api/v1/auth/register", json={"email": "dup@example.edu", "password": "SafePassword!1"})
+    first = client.post(
+        "/api/v1/auth/register", json={"email": "dup@example.edu", "password": "SafePassword!1"}
+    )
     assert first.status_code == 201
 
-    dup = client.post("/api/v1/auth/register", json={"email": "DUP@EXAMPLE.EDU", "password": "SafePassword!1"})
+    dup = client.post(
+        "/api/v1/auth/register", json={"email": "DUP@EXAMPLE.EDU", "password": "SafePassword!1"}
+    )
     assert dup.status_code == 409
     env = ErrorEnvelope.model_validate(dup.json())
     assert env.error.code == "EMAIL_ALREADY_EXISTS"
@@ -174,17 +203,25 @@ def test_login_generic_errors_cookie_flags_and_no_secret_leak(
     client, settings = _make_test_app(db)
 
     raw_password = "MyLoginSecret!99"
-    client.post("/api/v1/auth/register", json={"email": "login@example.edu", "password": raw_password})
+    client.post(
+        "/api/v1/auth/register", json={"email": "login@example.edu", "password": raw_password}
+    )
 
-    unknown = client.post("/api/v1/auth/login", json={"email": "nobody@example.edu", "password": raw_password})
-    wrong = client.post("/api/v1/auth/login", json={"email": "login@example.edu", "password": "WrongPassword!99"})
+    unknown = client.post(
+        "/api/v1/auth/login", json={"email": "nobody@example.edu", "password": raw_password}
+    )
+    wrong = client.post(
+        "/api/v1/auth/login", json={"email": "login@example.edu", "password": "WrongPassword!99"}
+    )
     assert unknown.status_code == 401
     assert wrong.status_code == 401
     assert unknown.json()["error"]["message"] == wrong.json()["error"]["message"]
     assert unknown.json()["error"]["code"] == "INVALID_CREDENTIALS"
 
     with caplog.at_level(logging.INFO):
-        ok = client.post("/api/v1/auth/login", json={"email": "LOGIN@example.edu", "password": raw_password})
+        ok = client.post(
+            "/api/v1/auth/login", json={"email": "LOGIN@example.edu", "password": raw_password}
+        )
     assert ok.status_code == 200
     body = ok.json()
     assert body["user"]["email"] == "login@example.edu"
@@ -207,7 +244,9 @@ def test_login_generic_errors_cookie_flags_and_no_secret_leak(
 
     stored_session = next(iter(db.sessions.values()))
     assert stored_session.token_hash != raw_cookie_val
-    assert stored_session.token_hash == hash_session_token(raw_cookie_val, settings.portal_session_secret)
+    assert stored_session.token_hash == hash_session_token(
+        raw_cookie_val, settings.portal_session_secret
+    )
     assert stored_session.csrf_token_hash != body["csrf_token"]
 
 
@@ -219,8 +258,12 @@ def test_production_login_sets_secure_cookie() -> None:
         portal_cookie_secure=True,
         portal_session_secret=_STRONG_PROD_SECRET,
     )
-    client.post("/api/v1/auth/register", json={"email": "prod@example.edu", "password": "ProdPassword!2026"})
-    login = client.post("/api/v1/auth/login", json={"email": "prod@example.edu", "password": "ProdPassword!2026"})
+    client.post(
+        "/api/v1/auth/register", json={"email": "prod@example.edu", "password": "ProdPassword!2026"}
+    )
+    login = client.post(
+        "/api/v1/auth/login", json={"email": "prod@example.edu", "password": "ProdPassword!2026"}
+    )
     assert login.status_code == 200
     assert "Secure" in login.headers["set-cookie"]
 
@@ -231,8 +274,12 @@ def test_session_me_csrf_rotation_logout_and_revocation() -> None:
 
     assert client.get("/api/v1/auth/me").status_code == 401
 
-    client.post("/api/v1/auth/register", json={"email": "sess@example.edu", "password": "SessionPass!2026"})
-    login = client.post("/api/v1/auth/login", json={"email": "sess@example.edu", "password": "SessionPass!2026"})
+    client.post(
+        "/api/v1/auth/register", json={"email": "sess@example.edu", "password": "SessionPass!2026"}
+    )
+    login = client.post(
+        "/api/v1/auth/login", json={"email": "sess@example.edu", "password": "SessionPass!2026"}
+    )
     raw_cookie = login.cookies.get("cb_portal_session")
     csrf = login.json()["csrf_token"]
     assert raw_cookie
@@ -278,25 +325,40 @@ def test_session_me_csrf_rotation_logout_and_revocation() -> None:
 
 def test_expired_session_rejected_and_session_fixation_prevented() -> None:
     db = InMemoryAuthDB()
-    client, _ = _make_test_app(db)
+    client, settings = _make_test_app(db)
 
-    client.post("/api/v1/auth/register", json={"email": "fix@example.edu", "password": "FixationPass!2026"})
-    first = client.post("/api/v1/auth/login", json={"email": "fix@example.edu", "password": "FixationPass!2026"})
+    client.post(
+        "/api/v1/auth/register", json={"email": "fix@example.edu", "password": "FixationPass!2026"}
+    )
+    first = client.post(
+        "/api/v1/auth/login", json={"email": "fix@example.edu", "password": "FixationPass!2026"}
+    )
     old_cookie = first.cookies.get("cb_portal_session")
     assert old_cookie
 
     # Logging in again while carrying old_cookie revokes old session and issues a new cookie.
-    second = client.post("/api/v1/auth/login", json={"email": "fix@example.edu", "password": "FixationPass!2026"})
+    second = client.post(
+        "/api/v1/auth/login", json={"email": "fix@example.edu", "password": "FixationPass!2026"}
+    )
     new_cookie = second.cookies.get("cb_portal_session")
     assert new_cookie and new_cookie != old_cookie
 
+    old_hash = hash_session_token(old_cookie, settings.portal_session_secret)
+    new_hash = hash_session_token(new_cookie, settings.portal_session_secret)
+    sessions_by_hash = {s.token_hash: s for s in db.sessions.values()}
+    assert sessions_by_hash[old_hash].revoked_at is not None
+    assert sessions_by_hash[new_hash].revoked_at is None
+
+    # Clear jar first so httpx does not keep testserver.local cookie alongside domain="".
+    client.cookies.clear()
     client.cookies.set("cb_portal_session", old_cookie)
-    assert client.get("/api/v1/auth/me").json()["error"]["code"] == "SESSION_REVOKED"
+    revoked = client.get("/api/v1/auth/me")
+    assert revoked.status_code == 401
+    assert revoked.json()["error"]["code"] == "SESSION_REVOKED"
 
     # Expire the new session and confirm SESSION_EXPIRED.
-    for s in db.sessions.values():
-        if s.revoked_at is None:
-            s.expires_at = datetime.now(UTC) - timedelta(seconds=5)
+    sessions_by_hash[new_hash].expires_at = datetime.now(UTC) - timedelta(seconds=5)
+    client.cookies.clear()
     client.cookies.set("cb_portal_session", new_cookie)
     expired = client.get("/api/v1/auth/me")
     assert expired.status_code == 401
@@ -305,7 +367,9 @@ def test_expired_session_rejected_and_session_fixation_prevented() -> None:
 
 def test_auth_origin_sec_fetch_site_and_rate_limiting() -> None:
     db = InMemoryAuthDB()
-    client, _ = _make_test_app(db, portal_auth_rate_limit_max=2, portal_auth_rate_limit_window_seconds=60)
+    client, _ = _make_test_app(
+        db, portal_auth_rate_limit_max=2, portal_auth_rate_limit_window_seconds=60
+    )
 
     cross_site = client.post(
         "/api/v1/auth/login",
@@ -321,9 +385,21 @@ def test_auth_origin_sec_fetch_site_and_rate_limiting() -> None:
     )
     assert bad_origin.status_code == 403
 
-    assert client.post("/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"}).status_code == 401
-    limited = client.post("/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"})
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"}
+        ).status_code
+        == 401
+    )
+    limited = client.post(
+        "/api/v1/auth/login", json={"email": "x@example.edu", "password": "Password!1234"}
+    )
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
     assert int(limited.headers["retry-after"]) >= 1

@@ -23,17 +23,17 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center",
+        "flex flex-col items-center justify-center rounded-lg border border-dashed border-border-strong bg-white px-6 py-12 text-center",
         className
       )}
     >
       {icon ? (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-md bg-sand-light text-navy-900">
           {icon}
         </div>
       ) : null}
-      <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-      <p className="mt-1.5 max-w-md text-sm text-slate-600">{description}</p>
+      <h3 className="text-base font-bold text-navy-900">{title}</h3>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-ink-secondary">{description}</p>
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );
@@ -43,10 +43,10 @@ export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Loading content">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="h-4 w-2/5 animate-pulse rounded bg-slate-200" />
-          <div className="mt-3 h-3 w-4/5 animate-pulse rounded bg-slate-100" />
-          <div className="mt-2 h-3 w-3/5 animate-pulse rounded bg-slate-100" />
+        <div key={i} className="rounded-lg border border-border-subtle bg-white p-5">
+          <div className="h-4 w-2/5 animate-pulse rounded bg-sand" />
+          <div className="mt-3 h-3 w-4/5 animate-pulse rounded bg-sand-light" />
+          <div className="mt-2 h-3 w-3/5 animate-pulse rounded bg-sand-light" />
         </div>
       ))}
     </div>
@@ -66,7 +66,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-5 text-red-900 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50/90 p-5 text-red-900 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex items-start gap-3">
         <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
@@ -76,7 +76,12 @@ export function ErrorState({
         </div>
       </div>
       {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} className="shrink-0 border-red-300 bg-white text-red-900 hover:bg-red-100">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          className="shrink-0 border-red-300 bg-white text-red-900 hover:bg-red-100"
+        >
           {t.common.retry}
         </Button>
       ) : null}
@@ -95,14 +100,15 @@ export function ServiceNotConnectedNotice({
 }) {
   const { t } = useLanguage();
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-800">
-      <Info className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
+    <div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-sand-light/70 p-4 text-ink-primary">
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-navy-900" />
       <div className="text-xs leading-relaxed">
-        <p className="font-semibold text-slate-900">
+        <p className="font-semibold text-navy-900">
           {t.common.apiUnavailableTitle} ({phase})
         </p>
-        <p className="mt-0.5 text-slate-600">
-          {detail} Target interface: <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">{endpoint}</code>.
+        <p className="mt-0.5 text-ink-secondary">
+          {detail} Target interface:{" "}
+          <code className="rounded bg-sand px-1.5 py-0.5 text-[11px] text-navy-900">{endpoint}</code>.
         </p>
       </div>
     </div>
@@ -115,12 +121,12 @@ export function DisclaimerBanner({ className }: { className?: string }) {
     <div
       role="note"
       className={cn(
-        "flex items-start gap-3 rounded-xl border border-navy-900/15 bg-navy-900/[0.03] px-4 py-3 text-slate-800",
+        "flex items-start gap-3 rounded-lg border border-sand-border border-l-4 border-l-navy-900 bg-white px-4 py-3 text-ink-primary",
         className
       )}
     >
-      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-navy-800" />
-      <p className="text-xs leading-relaxed">
+      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-navy-900" />
+      <p className="text-xs leading-relaxed text-ink-secondary">
         <span className="font-semibold text-navy-900">{t.common.disclaimerTitle}:</span>{" "}
         {t.common.disclaimerBody}
       </p>
@@ -134,12 +140,12 @@ export function PreviewModeBanner({ className }: { className?: string }) {
     <div
       role="note"
       className={cn(
-        "flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950",
+        "flex items-start gap-3 rounded-lg border border-terracotta-200 border-l-4 border-l-terracotta-600 bg-terracotta-50 px-4 py-3 text-ink-primary",
         className
       )}
     >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-      <p className="text-xs leading-relaxed">{t.common.demoNotice}</p>
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-terracotta-700" />
+      <p className="text-xs leading-relaxed text-ink-secondary">{t.common.demoNotice}</p>
     </div>
   );
 }
